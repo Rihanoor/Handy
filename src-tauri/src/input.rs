@@ -22,6 +22,81 @@ pub fn get_cursor_position(app_handle: &AppHandle) -> Option<(i32, i32)> {
     enigo.location().ok()
 }
 
+/// Reads the currently selected text using macOS System-Wide Accessibility APIs (AXUIElement).
+/// Returns None if accessibility fails or no text is highlighted.
+#[cfg(target_os = "macos")]
+pub fn get_selected_text_ax() -> Option<String> {
+    use core_foundation::base::{CFRelease, CFTypeRef, TCFType};
+    use core_foundation::string::{CFString, CFStringRef};
+    use std::ffi::c_void;
+
+    type AXUIElementRef = *const c_void;
+    type AXError = i32;
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    extern "C" {
+        fn AXUIElementCreateSystemWide() -> AXUIElementRef;
+        fn AXUIElementCopyAttributeValue(
+            element: AXUIElementRef,
+            attribute: CFStringRef,
+            value: *mut CFTypeRef,
+        ) -> AXError;
+    }
+
+    unsafe {
+        let system_wide = AXUIElementCreateSystemWide();
+        if system_wide.is_null() {
+            log::warn!("[AX] AXUIElementCreateSystemWide returned null");
+            return None;
+        }
+
+        let focused_attr = CFString::new("AXFocusedUIElement");
+        let mut focused_element_ref: CFTypeRef = std::ptr::null();
+        let err = AXUIElementCopyAttributeValue(
+            system_wide,
+            focused_attr.as_concrete_TypeRef(),
+            &mut focused_element_ref,
+        );
+
+        if err != 0 || focused_element_ref.is_null() {
+            log::warn!("[AX] Failed to get AXFocusedUIElement: err = {}", err);
+            CFRelease(system_wide as CFTypeRef);
+            return None;
+        }
+
+        let focused_element = focused_element_ref as AXUIElementRef;
+        let selected_text_attr = CFString::new("AXSelectedText");
+        let mut selected_text_ref: CFTypeRef = std::ptr::null();
+        let err = AXUIElementCopyAttributeValue(
+            focused_element,
+            selected_text_attr.as_concrete_TypeRef(),
+            &mut selected_text_ref,
+        );
+
+        log::info!("[AX] AXSelectedText query finished: err = {}, is_null = {}", err, selected_text_ref.is_null());
+
+        CFRelease(focused_element as CFTypeRef);
+        CFRelease(system_wide as CFTypeRef);
+
+        if err != 0 || selected_text_ref.is_null() {
+            log::warn!("[AX] AXSelectedText is null or err = {}", err);
+            return None;
+        }
+
+        let cf_str = CFString::wrap_under_get_rule(selected_text_ref as CFStringRef);
+        let result = cf_str.to_string();
+        CFRelease(selected_text_ref);
+
+        if result.trim().is_empty() {
+            log::info!("[AX] Selected text string was empty");
+            None
+        } else {
+            log::info!("[AX] Captured selected text via macOS Accessibility API: {} chars", result.len());
+            Some(result)
+        }
+    }
+}
+
 /// Sends a Ctrl+V or Cmd+V paste command using platform-specific virtual key codes.
 /// This ensures the paste works regardless of keyboard layout (e.g., Russian, AZERTY, DVORAK).
 /// Note: On Wayland, this may not work - callers should check for Wayland and use alternative methods.
@@ -33,27 +108,110 @@ pub fn get_cursor_position(app_handle: &AppHandle) -> Option<(i32, i32)> {
 /// against those. Callers that can detect a failed chord (e.g. the
 /// receipt-sequenced paste path) may use a much shorter hold.
 pub fn send_paste_ctrl_v(enigo: &mut Enigo, hold_ms: u64) -> Result<(), String> {
-    // Platform-specific key definitions
     #[cfg(target_os = "macos")]
-    let (modifier_key, v_key_code) = (Key::Meta, Key::Other(9));
+    {
+        // Release potential shortcut modifiers to ensure clean Cmd+V
+        let _ = enigo.key(Key::Alt, enigo::Direction::Release);
+        let _ = enigo.key(Key::Control, enigo::Direction::Release);
+        let _ = enigo.key(Key::Shift, enigo::Direction::Release);
+
+        enigo
+            .key(Key::Meta, enigo::Direction::Press)
+            .map_err(|e| format!("Failed to press Meta key: {}", e))?;
+        enigo
+            .key(Key::Other(9), enigo::Direction::Click) // 9 = kVK_ANSI_V
+            .map_err(|e| format!("Failed to click V key: {}", e))?;
+
+        std::thread::sleep(std::time::Duration::from_millis(hold_ms));
+
+        enigo
+            .key(Key::Meta, enigo::Direction::Release)
+            .map_err(|e| format!("Failed to release Meta key: {}", e))?;
+
+        return Ok(());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        #[cfg(target_os = "windows")]
+        let (modifier_key, v_key_code) = (Key::Control, Key::Other(0x56)); // VK_V
+        #[cfg(target_os = "linux")]
+        let (modifier_key, v_key_code) = (Key::Control, Key::Unicode('v'));
+
+        enigo
+            .key(modifier_key, enigo::Direction::Press)
+            .map_err(|e| format!("Failed to press modifier key: {}", e))?;
+        enigo
+            .key(v_key_code, enigo::Direction::Click)
+            .map_err(|e| format!("Failed to click V key: {}", e))?;
+
+        std::thread::sleep(std::time::Duration::from_millis(hold_ms));
+
+        enigo
+            .key(modifier_key, enigo::Direction::Release)
+            .map_err(|e| format!("Failed to release modifier key: {}", e))?;
+
+        Ok(())
+    }
+}
+
+/// Sends a Ctrl+C or Cmd+C copy command using platform-specific virtual key codes.
+pub fn send_copy_ctrl_c(enigo: &mut Enigo, hold_ms: u64) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        // Release potential shortcut modifiers to ensure clean Cmd+C
+        let _ = enigo.key(Key::Alt, enigo::Direction::Release);
+        let _ = enigo.key(Key::Control, enigo::Direction::Release);
+        let _ = enigo.key(Key::Shift, enigo::Direction::Release);
+
+        enigo
+            .key(Key::Meta, enigo::Direction::Press)
+            .map_err(|e| format!("Failed to press Meta key: {}", e))?;
+        enigo
+            .key(Key::Other(8), enigo::Direction::Click) // 8 = kVK_ANSI_C
+            .map_err(|e| format!("Failed to click C key: {}", e))?;
+
+        std::thread::sleep(std::time::Duration::from_millis(hold_ms));
+
+        enigo
+            .key(Key::Meta, enigo::Direction::Release)
+            .map_err(|e| format!("Failed to release Meta key: {}", e))?;
+    }
+
     #[cfg(target_os = "windows")]
-    let (modifier_key, v_key_code) = (Key::Control, Key::Other(0x56)); // VK_V
+    {
+        let _ = enigo.key(Key::Alt, enigo::Direction::Release);
+        let _ = enigo.key(Key::Shift, enigo::Direction::Release);
+
+        enigo
+            .key(Key::Control, enigo::Direction::Press)
+            .map_err(|e| format!("Failed to press Control key: {}", e))?;
+        enigo
+            .key(Key::Other(0x43), enigo::Direction::Click) // 0x43 = VK_C
+            .map_err(|e| format!("Failed to click C key: {}", e))?;
+
+        std::thread::sleep(std::time::Duration::from_millis(hold_ms));
+
+        enigo
+            .key(Key::Control, enigo::Direction::Release)
+            .map_err(|e| format!("Failed to release Control key: {}", e))?;
+    }
+
     #[cfg(target_os = "linux")]
-    let (modifier_key, v_key_code) = (Key::Control, Key::Unicode('v'));
+    {
+        enigo
+            .key(Key::Control, enigo::Direction::Press)
+            .map_err(|e| format!("Failed to press Control key: {}", e))?;
+        enigo
+            .key(Key::Unicode('c'), enigo::Direction::Click)
+            .map_err(|e| format!("Failed to click C key: {}", e))?;
 
-    // Press modifier + V
-    enigo
-        .key(modifier_key, enigo::Direction::Press)
-        .map_err(|e| format!("Failed to press modifier key: {}", e))?;
-    enigo
-        .key(v_key_code, enigo::Direction::Click)
-        .map_err(|e| format!("Failed to click V key: {}", e))?;
+        std::thread::sleep(std::time::Duration::from_millis(hold_ms));
 
-    std::thread::sleep(std::time::Duration::from_millis(hold_ms));
-
-    enigo
-        .key(modifier_key, enigo::Direction::Release)
-        .map_err(|e| format!("Failed to release modifier key: {}", e))?;
+        enigo
+            .key(Key::Control, enigo::Direction::Release)
+            .map_err(|e| format!("Failed to release Control key: {}", e))?;
+    }
 
     Ok(())
 }

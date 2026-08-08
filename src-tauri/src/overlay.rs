@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
 
-#[cfg(not(target_os = "macos"))]
 use log::debug;
+
 
 #[cfg(not(target_os = "macos"))]
 use tauri::WebviewWindowBuilder;
@@ -617,6 +617,141 @@ pub fn hide_recording_overlay(app_handle: &AppHandle) {
             std::thread::sleep(std::time::Duration::from_millis(300));
             let _ = window_clone.hide();
         });
+    }
+}
+
+pub const WRITING_TOOLS_WIDTH: f64 = 340.0;
+pub const WRITING_TOOLS_HEIGHT: f64 = 380.0;
+
+/// Creates the writing tools overlay window (hidden by default)
+pub fn create_writing_tools_overlay(app_handle: &AppHandle) {
+    let mut builder = tauri::WebviewWindowBuilder::new(
+        app_handle,
+        "writing_tools_overlay",
+        tauri::WebviewUrl::App("src/writing-tools/index.html".into()),
+    )
+    .title("Writing Tools")
+    .resizable(false)
+    .inner_size(WRITING_TOOLS_WIDTH, WRITING_TOOLS_HEIGHT)
+    .shadow(true)
+    .maximizable(false)
+    .minimizable(false)
+    .closable(false)
+    .accept_first_mouse(true)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .transparent(true)
+    .focusable(true)
+    .focused(false)
+    .visible(false);
+
+    if let Some(data_dir) = crate::portable::data_dir() {
+        builder = builder.data_directory(data_dir.join("webview"));
+    }
+
+    match builder.build() {
+        Ok(_) => debug!("Writing tools overlay window created successfully (hidden)"),
+        Err(e) => debug!("Failed to create writing tools overlay window: {}", e),
+    }
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct WritingToolsShowEvent {
+    pub text: String,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// Displays the writing tools overlay window positioned near (mouse_x, mouse_y)
+pub fn show_writing_tools_overlay(app_handle: &AppHandle, selected_text: String, mouse_x: i32, mouse_y: i32) {
+    if let Some(state) = app_handle.try_state::<crate::commands::writing_tools::WritingToolsState>() {
+        if let Ok(mut text_guard) = state.0.lock() {
+            *text_guard = selected_text.clone();
+        }
+    }
+
+    let handle = app_handle.clone();
+    let _ = app_handle.run_on_main_thread(move || {
+        let Some(window) = handle.get_webview_window("writing_tools_overlay") else {
+            create_writing_tools_overlay(&handle);
+            if let Some(w) = handle.get_webview_window("writing_tools_overlay") {
+                show_writing_tools_overlay_on_main(&handle, &w, selected_text, mouse_x, mouse_y);
+            }
+            return;
+        };
+        show_writing_tools_overlay_on_main(&handle, &window, selected_text, mouse_x, mouse_y);
+    });
+}
+
+fn show_writing_tools_overlay_on_main(
+    app_handle: &AppHandle,
+    window: &tauri::webview::WebviewWindow,
+    selected_text: String,
+    mouse_x: i32,
+    mouse_y: i32,
+) {
+    let (pos_x, pos_y) = calculate_writing_tools_position(app_handle, mouse_x, mouse_y);
+
+    let _ = window.set_position(tauri::Position::Logical(tauri::LogicalPosition {
+        x: pos_x,
+        y: pos_y,
+    }));
+
+    let _ = app_handle.emit(
+        "show-writing-tools",
+        WritingToolsShowEvent {
+            text: selected_text,
+            x: mouse_x,
+            y: mouse_y,
+        },
+    );
+
+    // Save the currently frontmost app BEFORE our window steals focus.
+    // apply_writing_tool_result will re-activate it before pasting.
+    crate::commands::writing_tools::save_frontmost_app(app_handle);
+
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+pub fn hide_writing_tools_overlay(app_handle: &AppHandle) {
+    if let Some(window) = app_handle.get_webview_window("writing_tools_overlay") {
+        let _ = window.hide();
+    }
+}
+
+fn calculate_writing_tools_position(app_handle: &AppHandle, mouse_x: i32, mouse_y: i32) -> (f64, f64) {
+    let width = WRITING_TOOLS_WIDTH;
+    let height = WRITING_TOOLS_HEIGHT;
+
+    if let Some(monitor) = get_monitor_with_cursor(app_handle) {
+        let scale = monitor.scale_factor();
+        let mon_x = monitor.position().x as f64 / scale;
+        let mon_y = monitor.position().y as f64 / scale;
+        let mon_w = monitor.size().width as f64 / scale;
+        let mon_h = monitor.size().height as f64 / scale;
+
+        let cur_x = mouse_x as f64;
+        let cur_y = mouse_y as f64;
+
+        let mut x = cur_x - (width / 2.0);
+        x = x.clamp(mon_x + 12.0, mon_x + mon_w - width - 12.0);
+
+        let y_below = cur_y + 16.0;
+        let y_above = cur_y - height - 16.0;
+
+        let y = if y_below + height <= mon_y + mon_h - 12.0 {
+            y_below
+        } else if y_above >= mon_y + 12.0 {
+            y_above
+        } else {
+            y_below.clamp(mon_y + 12.0, mon_y + mon_h - height - 12.0)
+        };
+
+        (x, y)
+    } else {
+        (mouse_x as f64, mouse_y as f64 + 16.0)
     }
 }
 

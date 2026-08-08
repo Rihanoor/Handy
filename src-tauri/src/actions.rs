@@ -23,6 +23,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::Manager;
 use tauri::{AppHandle, Emitter};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+
 
 const CANCELLATION_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
@@ -81,8 +83,21 @@ fn strip_think_block(s: &str) -> &str {
 
 /// Build a system prompt from the user's prompt template.
 /// Removes `${output}` placeholder since the transcription is sent as the user message.
-fn build_system_prompt(prompt_template: &str) -> String {
-    prompt_template.replace("${output}", "").trim().to_string()
+/// Injects custom words instructions if custom_words are configured in settings.
+fn build_system_prompt(prompt_template: &str, custom_words: &[String]) -> String {
+    let mut base_prompt = prompt_template.replace("${output}", "").trim().to_string();
+    if !custom_words.is_empty() {
+        if base_prompt.contains("${custom_words}") {
+            base_prompt = base_prompt.replace("${custom_words}", &custom_words.join(", "));
+        } else {
+            base_prompt.push_str("\n\nCustom Words / Proper Nouns:\n");
+            base_prompt.push_str(&custom_words.join(", "));
+            base_prompt.push_str("\nInstruction: Standardize any phonetically similar words, typos, misspellings, or split words (e.g., 'drop flow' or 'dropflow') to match the exact spelling and capitalization of the Custom Words listed above.");
+        }
+    } else {
+        base_prompt = base_prompt.replace("${custom_words}", "");
+    }
+    base_prompt.trim().to_string()
 }
 
 /// Returns `true` when a transcription has no meaningful content to
@@ -119,16 +134,35 @@ fn should_use_streaming_overlay(style: OverlayStyle, is_streaming: bool) -> bool
 }
 
 async fn post_process_transcription(settings: &AppSettings, transcription: &str) -> Option<String> {
+    let selected_prompt = settings
+        .post_process_selected_prompt_id
+        .as_ref()
+        .and_then(|id| settings.post_process_prompts.iter().find(|prompt| &prompt.id == id))
+        .or_else(|| settings.post_process_prompts.first());
+
+    let prompt = match selected_prompt {
+        Some(prompt) => prompt.prompt.clone(),
+        None => return None,
+    };
+
+    post_process_with_custom_prompt(settings, transcription, &prompt).await.ok()
+}
+
+pub async fn post_process_with_custom_prompt(
+    settings: &AppSettings,
+    transcription: &str,
+    prompt: &str,
+) -> Result<String, String> {
     if is_blank_transcription(transcription) {
         debug!("Post-processing skipped because the transcription is empty");
-        return None;
+        return Err("No text was selected. Please highlight text before using Writing Tools.".to_string());
     }
 
     let provider = match settings.active_post_process_provider().cloned() {
         Some(provider) => provider,
         None => {
             debug!("Post-processing enabled but no provider is selected");
-            return None;
+            return Err("No AI provider is selected. Please select an AI provider in Settings -> Post Process.".to_string());
         }
     };
 
@@ -143,38 +177,34 @@ async fn post_process_transcription(settings: &AppSettings, transcription: &str)
             "Post-processing skipped because provider '{}' has no model configured",
             provider.id
         );
-        return None;
+        return Err(format!(
+            "No AI model configured for provider '{}'. Please select or enter a model in Settings -> Post Process.",
+            provider.label
+        ));
     }
-
-    let selected_prompt = settings
-        .post_process_selected_prompt_id
-        .as_ref()
-        .and_then(|id| settings.post_process_prompts.iter().find(|prompt| &prompt.id == id))
-        .or_else(|| settings.post_process_prompts.first());
-
-    let prompt = match selected_prompt {
-        Some(prompt) => prompt.prompt.clone(),
-        None => {
-            debug!("Post-processing skipped because no prompt is available");
-            return None;
-        }
-    };
 
     if prompt.trim().is_empty() {
-        debug!("Post-processing skipped because the selected prompt is empty");
-        return None;
+        debug!("Post-processing skipped because prompt is empty");
+        return Err("The prompt for this Writing Tool action is empty.".to_string());
     }
-
-    debug!(
-        "Starting LLM post-processing with provider '{}' (model: {})",
-        provider.id, model
-    );
 
     let api_key = settings
         .post_process_api_keys
         .get(&provider.id)
         .cloned()
         .unwrap_or_default();
+
+    if api_key.trim().is_empty() && provider.id != "custom" && provider.id != APPLE_INTELLIGENCE_PROVIDER_ID {
+        return Err(format!(
+            "API Key missing for '{}'. Please enter your API Key in Settings -> Post Process.",
+            provider.label
+        ));
+    }
+
+    debug!(
+        "Starting LLM post-processing with provider '{}' (model: {})",
+        provider.id, model
+    );
 
     // Ask these providers to skip reasoning/thinking — post-processing rarely
     // benefits from it and it adds seconds of latency. llm_client picks the
@@ -184,7 +214,7 @@ async fn post_process_transcription(settings: &AppSettings, transcription: &str)
     if provider.supports_structured_output {
         debug!("Using structured outputs for provider '{}'", provider.id);
 
-        let system_prompt = build_system_prompt(&prompt);
+        let system_prompt = build_system_prompt(prompt, &settings.custom_words);
         let user_content = transcription.to_string();
 
         // Handle Apple Intelligence separately since it uses native Swift APIs
@@ -195,7 +225,7 @@ async fn post_process_transcription(settings: &AppSettings, transcription: &str)
                     debug!(
                         "Apple Intelligence selected but not currently available on this device"
                     );
-                    return None;
+                    return Err("Apple Intelligence is not currently available on this device.".to_string());
                 }
 
                 let token_limit = model.trim().parse::<i32>().unwrap_or(0);
@@ -207,19 +237,19 @@ async fn post_process_transcription(settings: &AppSettings, transcription: &str)
                     Ok(result) => {
                         if result.trim().is_empty() {
                             debug!("Apple Intelligence returned an empty response");
-                            None
+                            Err("Apple Intelligence returned an empty response.".to_string())
                         } else {
                             let result = strip_invisible_chars(&result);
                             debug!(
                                 "Apple Intelligence post-processing succeeded. Output length: {} chars",
                                 result.len()
                             );
-                            Some(result)
+                            Ok(result)
                         }
                     }
                     Err(err) => {
                         error!("Apple Intelligence post-processing failed: {}", err);
-                        None
+                        Err(format!("Apple Intelligence processing failed: {}", err))
                     }
                 };
             }
@@ -227,7 +257,7 @@ async fn post_process_transcription(settings: &AppSettings, transcription: &str)
             #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
             {
                 debug!("Apple Intelligence provider selected on unsupported platform");
-                return None;
+                return Err("Apple Intelligence is only supported on Apple Silicon Macs (M1/M2/M3/M4).".to_string());
             }
         }
 
@@ -269,10 +299,10 @@ async fn post_process_transcription(settings: &AppSettings, transcription: &str)
                                 provider.id,
                                 result.len()
                             );
-                            return Some(result);
+                            return Ok(result);
                         } else {
                             error!("Structured output response missing 'transcription' field");
-                            return Some(strip_invisible_chars(content));
+                            return Ok(strip_invisible_chars(content));
                         }
                     }
                     Err(e) => {
@@ -280,13 +310,13 @@ async fn post_process_transcription(settings: &AppSettings, transcription: &str)
                             "Failed to parse structured output JSON: {}. Returning raw content.",
                             e
                         );
-                        return Some(strip_invisible_chars(content));
+                        return Ok(strip_invisible_chars(content));
                     }
                 }
             }
             Ok(None) => {
                 error!("LLM API response has no content");
-                return None;
+                return Err(format!("AI model '{}' returned an empty response.", model));
             }
             Err(e) => {
                 warn!(
@@ -298,15 +328,19 @@ async fn post_process_transcription(settings: &AppSettings, transcription: &str)
         }
     }
 
-    // Legacy mode: Replace ${output} variable in the prompt with the actual text
-    let processed_prompt = prompt.replace("${output}", transcription);
-    debug!("Processed prompt length: {} chars", processed_prompt.len());
+    // Non-structured output mode (e.g. Custom provider, Ollama, etc.)
+    let system_prompt = build_system_prompt(prompt, &settings.custom_words);
+    let user_content = transcription.to_string();
 
-    match crate::llm_client::send_chat_completion(
+    debug!("Sending chat completion with separate system prompt (length: {} chars) and user content (length: {} chars)", system_prompt.len(), user_content.len());
+
+    match crate::llm_client::send_chat_completion_with_schema(
         &provider,
         api_key,
         &model,
-        processed_prompt,
+        user_content,
+        Some(system_prompt),
+        None,
         disable_reasoning,
     )
     .await
@@ -318,19 +352,19 @@ async fn post_process_transcription(settings: &AppSettings, transcription: &str)
                 provider.id,
                 content.len()
             );
-            Some(content)
+            Ok(content)
         }
         Ok(None) => {
             error!("LLM API response has no content");
-            None
+            Err(format!("AI model '{}' returned an empty response.", model))
         }
         Err(e) => {
             error!(
-                "LLM post-processing failed for provider '{}': {}. Falling back to original transcription.",
+                "LLM post-processing failed for provider '{}': {}",
                 provider.id,
                 e
             );
-            None
+            Err(format!("AI processing failed for '{}': {}", provider.label, e))
         }
     }
 }
@@ -906,6 +940,58 @@ impl ShortcutAction for TestAction {
     }
 }
 
+struct WritingToolsAction;
+
+impl ShortcutAction for WritingToolsAction {
+    fn start(&self, app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {
+        log::info!("WritingToolsAction::start called");
+        let app_handle = app.clone();
+
+        tauri::async_runtime::spawn(async move {
+            // 1. Try native macOS Accessibility API first (0ms delay, no clipboard pollution!)
+            #[cfg(target_os = "macos")]
+            let mut captured_text = crate::input::get_selected_text_ax().unwrap_or_default();
+
+            #[cfg(not(target_os = "macos"))]
+            let mut captured_text = String::new();
+
+            // 2. If Accessibility API returned empty, fall back to simulated Cmd+C/Ctrl+C
+            if captured_text.trim().is_empty() {
+                log::info!("AXSelectedText was empty or failed, falling back to simulated copy...");
+                tokio::time::sleep(Duration::from_millis(60)).await;
+
+                let clipboard = app_handle.clipboard();
+                let previous_text = clipboard.read_text().ok();
+
+                if let Some(enigo_state) = app_handle.try_state::<crate::input::EnigoState>() {
+                    if let Ok(mut enigo) = enigo_state.0.lock() {
+                        let _ = crate::input::send_copy_ctrl_c(&mut enigo, 50);
+                    }
+                }
+
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                captured_text = clipboard.read_text().ok().unwrap_or_default();
+
+                if let Some(ref old) = previous_text {
+                    let _ = clipboard.write_text(old.clone());
+                }
+            }
+
+            log::info!("WritingTools final captured text length: {} chars", captured_text.len());
+
+            // Wait for shortcut keys to physically release before showing the overlay window.
+            // Without this, the DOM receives the keydown event for the shortcut key and
+            // immediately triggers an action (the "auto-trigger" bug).
+            tokio::time::sleep(Duration::from_millis(200)).await;
+
+            let mouse_pos = crate::input::get_cursor_position(&app_handle).unwrap_or((400, 300));
+            utils::show_writing_tools_overlay(&app_handle, captured_text, mouse_pos.0, mouse_pos.1);
+        });
+    }
+
+    fn stop(&self, _app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {}
+}
+
 // Static Action Map
 pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::new(|| {
     let mut map = HashMap::new();
@@ -922,6 +1008,10 @@ pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::ne
     map.insert(
         "cancel".to_string(),
         Arc::new(CancelAction) as Arc<dyn ShortcutAction>,
+    );
+    map.insert(
+        "writing_tools".to_string(),
+        Arc::new(WritingToolsAction) as Arc<dyn ShortcutAction>,
     );
     map.insert(
         "test".to_string(),
@@ -1016,5 +1106,27 @@ mod tests {
         assert!(!should_use_streaming_overlay(OverlayStyle::Live, false));
         assert!(!should_use_streaming_overlay(OverlayStyle::Minimal, true));
         assert!(!should_use_streaming_overlay(OverlayStyle::None, true));
+    }
+
+    #[test]
+    fn build_system_prompt_with_custom_words() {
+        let custom_words = vec!["DropFlow".to_string(), "Handy".to_string()];
+
+        // Implicit injection
+        let prompt = "Proofread text: ${output}";
+        let result = super::build_system_prompt(prompt, &custom_words);
+        assert!(result.contains("Custom Words / Proper Nouns:\nDropFlow, Handy"));
+        assert!(result.contains("Standardize any phonetically similar words"));
+        assert!(!result.contains("${output}"));
+
+        // Explicit placeholder replacement
+        let prompt_with_var = "Vocabulary: ${custom_words}\nProofread: ${output}";
+        let result_var = super::build_system_prompt(prompt_with_var, &custom_words);
+        assert_eq!(result_var, "Vocabulary: DropFlow, Handy\nProofread:");
+
+        // Empty custom words
+        let empty_words: Vec<String> = vec![];
+        let result_empty = super::build_system_prompt(prompt_with_var, &empty_words);
+        assert_eq!(result_empty, "Vocabulary: \nProofread:");
     }
 }

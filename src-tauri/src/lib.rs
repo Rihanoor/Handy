@@ -335,6 +335,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
 
     // Create the recording overlay window (hidden by default)
     utils::create_recording_overlay(app_handle);
+    utils::create_writing_tools_overlay(app_handle);
 }
 
 #[tauri::command]
@@ -714,6 +715,11 @@ pub fn run(cli_args: CliArgs) {
             commands::history::retry_history_entry_transcription,
             commands::history::update_history_limit,
             commands::history::update_recording_retention_period,
+            commands::writing_tools::process_writing_tool,
+            commands::writing_tools::apply_writing_tool_result,
+            commands::writing_tools::close_writing_tools,
+            commands::writing_tools::update_writing_tools_actions,
+            commands::writing_tools::get_writing_tools_captured_text,
             helpers::clamshell::is_laptop,
         ])
         .events(collect_events![
@@ -915,6 +921,8 @@ pub fn run(cli_args: CliArgs) {
             WEBVIEW_LOG_STREAMING.store(settings.debug_mode, Ordering::Relaxed);
             let app_handle = app.handle().clone();
             app.manage(TranscriptionCoordinator::new(app_handle.clone()));
+            app.manage(commands::writing_tools::WritingToolsState(std::sync::Mutex::new(String::new())));
+            app.manage(commands::writing_tools::WritingToolsPreviousApp(std::sync::Mutex::new(0i32)));
 
             initialize_core_logic(&app_handle);
 

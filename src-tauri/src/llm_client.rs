@@ -76,6 +76,9 @@ fn reasoning_disable_params(provider: &PostProcessProvider) -> ReasoningParams {
             }),
             ..Default::default()
         }
+    } else if base_url.contains("api.groq.com") {
+        // Groq rejects reasoning_effort "none" with HTTP 400 (requires low/medium/high)
+        ReasoningParams::default()
     } else {
         ReasoningParams {
             reasoning_effort: Some("none".to_string()),
@@ -297,6 +300,7 @@ fn report_reqwest_error(context: &str, error: &reqwest::Error) -> String {
 /// Send a chat completion request to an OpenAI-compatible API
 /// Returns Ok(Some(content)) on success, Ok(None) if response has no content,
 /// or Err on actual errors (HTTP, parsing, etc.)
+#[allow(dead_code)]
 pub async fn send_chat_completion(
     provider: &PostProcessProvider,
     api_key: String,

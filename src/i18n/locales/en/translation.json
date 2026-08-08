@@ -14,6 +14,7 @@
     "models": "Models",
     "advanced": "Advanced",
     "postProcessing": "Post Process",
+    "writingTools": "Writing Tools",
     "history": "History",
     "debug": "Debug",
     "about": "About"
@@ -179,6 +180,10 @@
           "transcribe_with_post_process": {
             "name": "Post-Processing Hotkey",
             "description": "Optional: A dedicated hotkey that always applies AI post-processing to your transcription."
+          },
+          "writing_tools": {
+            "name": "Writing Tools Shortcut",
+            "description": "The keyboard shortcut to show Writing Tools options for selected text."
           }
         },
         "errors": {
@@ -197,6 +202,36 @@
       "pushToTalk": {
         "label": "Push To Talk",
         "description": "Hold to record, release to stop"
+      }
+    },
+    "writingTools": {
+      "title": "Writing Tools",
+      "description": "Customize Writing Tools actions, edit prompt templates, toggle individual actions on or off, or add custom actions.",
+      "default": "Default",
+      "resetPrompt": "Reset to default prompt",
+      "deleteAction": "Delete action",
+      "promptTemplateLabel": "Prompt Template (use ${output} for selected text)",
+      "addCustomAction": "Add Custom Writing Action",
+      "newCustomAction": "New Custom Action",
+      "actionName": "Action Name",
+      "actionNamePlaceholder": "e.g. Translate to French",
+      "shortDescription": "Short Description",
+      "shortDescriptionPlaceholder": "e.g. Translates selected text to French",
+      "cancel": "Cancel",
+      "addAction": "Add Action",
+      "overlay": {
+        "title": "Writing Tools",
+        "closeTooltip": "Close (Esc)",
+        "selectedPrefix": "Selected:",
+        "noActions": "No actions enabled. Enable actions in Writing Tools Settings.",
+        "transformingSubtitle": "Transforming your selected text with AI",
+        "resultTitle": "Result ({{name}})",
+        "back": "Back",
+        "replaceText": "Replace Text",
+        "copy": "Copy",
+        "copied": "Copied",
+        "processingFailed": "Processing Failed",
+        "tryAgain": "Try Again"
       }
     },
     "models": {
