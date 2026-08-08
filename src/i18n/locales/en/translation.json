@@ -386,12 +386,13 @@
           "description": "Use an AI API to proofread, fix grammar, or format transcribed text before pasting into your text field."
         },
         "alwaysApply": {
-          "label": "Automatically proofread standard dictations",
-          "description": "Run AI proofreading on every dictation automatically, including the primary shortcut."
+          "label": "Auto Post Process",
+          "description": "Automatically post-process and proofread all dictations. When active, the secondary hotkey acts as a raw transcription bypass."
         }
       },
       "hotkey": {
-        "title": "Dedicated Post-Processing Hotkey"
+        "title": "Post-Processing Hotkey",
+        "titleBypass": "Raw Transcription Hotkey (Bypass Post-Processing)"
       },
       "api": {
         "title": "API (OpenAI Compatible)",

@@ -641,7 +641,15 @@ impl ShortcutAction for TranscribeAction {
 
         let binding_id = binding_id.to_string(); // Clone binding_id for the async task
         let settings = get_settings(app);
-        let post_process = self.post_process || (settings.always_post_process && settings.post_process_enabled);
+        let post_process = if settings.post_process_enabled {
+            if settings.always_post_process {
+                !self.post_process
+            } else {
+                self.post_process
+            }
+        } else {
+            false
+        };
         let cancel_generation = rm.cancel_generation();
 
         tauri::async_runtime::spawn(async move {

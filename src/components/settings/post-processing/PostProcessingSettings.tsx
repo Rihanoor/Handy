@@ -461,6 +461,11 @@ export const PostProcessingSettings: React.FC = () => {
   const { t } = useTranslation();
   const { getSetting } = useSettings();
   const enabled = getSetting("post_process_enabled") || false;
+  const alwaysApply = getSetting("always_post_process") || false;
+
+  const hotkeyTitle = alwaysApply
+    ? t("settings.postProcessing.hotkey.titleBypass")
+    : t("settings.postProcessing.hotkey.title");
 
   return (
     <div className="max-w-3xl w-full mx-auto space-y-6">
@@ -468,7 +473,7 @@ export const PostProcessingSettings: React.FC = () => {
 
       {enabled && (
         <>
-          <SettingsGroup title={t("settings.postProcessing.hotkey.title")}>
+          <SettingsGroup title={hotkeyTitle}>
             <ShortcutInput
               shortcutId="transcribe_with_post_process"
               descriptionMode="tooltip"
