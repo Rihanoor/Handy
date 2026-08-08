@@ -15,10 +15,12 @@ import {
   ArrowRight,
   ChevronLeft,
   AlertCircle,
+  CheckCheck,
 } from "lucide-react";
 import { commands, WritingToolAction } from "@/bindings";
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+  "check-check": CheckCheck,
   wand: Wand2,
   briefcase: Briefcase,
   zap: Zap,
@@ -177,16 +179,23 @@ export const WritingToolsOverlay: React.FC = () => {
       if (mode === "select" && actions.length > 0) {
         if (e.key === "ArrowDown") {
           e.preventDefault();
-          setSelectedIndex((prev) => (prev + 1) % actions.length);
+          setSelectedIndex((prev) => Math.min(prev + 2, actions.length - 1));
         } else if (e.key === "ArrowUp") {
           e.preventDefault();
-          setSelectedIndex((prev) => (prev - 1 + actions.length) % actions.length);
-        } else if (e.key === "Enter" && canTriggerAction) {
+          setSelectedIndex((prev) => Math.max(prev - 2, 0));
+        } else if (e.key === "ArrowRight") {
           e.preventDefault();
-          if (actions[selectedIndex]) {
-            handleActionSelect(actions[selectedIndex]);
+          setSelectedIndex((prev) => (prev + 1) % actions.length);
+        } else if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          setSelectedIndex((prev) => (prev - 1 + actions.length) % actions.length);
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          const targetAction = actions[selectedIndex] || actions[0];
+          if (targetAction) {
+            handleActionSelect(targetAction);
           }
-        } else if (/^[1-9]$/.test(e.key) && canTriggerAction && !e.altKey && !e.metaKey && !e.ctrlKey) {
+        } else if (/^[1-9]$/.test(e.key) && !e.altKey && !e.metaKey && !e.ctrlKey) {
           const numIndex = parseInt(e.key, 10) - 1;
           if (numIndex >= 0 && numIndex < actions.length) {
             e.preventDefault();
@@ -203,50 +212,50 @@ export const WritingToolsOverlay: React.FC = () => {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [mode, actions, selectedIndex, canTriggerAction, handleClose, handleActionSelect, handleApply]);
+  }, [mode, actions, selectedIndex, handleClose, handleActionSelect, handleApply]);
 
   return (
-    <div className="w-full h-full p-2 flex items-center justify-center font-sans antialiased text-white select-none">
-      <div className="w-full h-full max-h-[370px] bg-neutral-900/95 backdrop-blur-xl border border-white/10 rounded-2xl shadow-2xl flex flex-col overflow-hidden transition-all duration-200">
+    <div className="w-full h-full p-2 flex items-center justify-center font-sans antialiased text-neutral-900 select-none">
+      <div className="w-full h-full max-h-[290px] bg-white/95 backdrop-blur-xl border border-neutral-200/80 rounded-2xl shadow-xl shadow-black/10 flex flex-col overflow-hidden transition-all duration-200">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-white/5">
+        <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-neutral-200/70 bg-neutral-50/60">
           <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-indigo-500/20 text-indigo-400">
-              <Sparkles className="w-4 h-4 animate-pulse" />
+            <div className="p-1 rounded-md bg-pink-100 text-[#da5893]">
+              <Sparkles className="w-3.5 h-3.5 animate-pulse" />
             </div>
-            <span className="text-sm font-semibold tracking-wide text-neutral-100">
+            <span className="text-xs font-semibold tracking-wide text-neutral-800">
               {t("settings.writingTools.overlay.title")}
             </span>
           </div>
 
           <button
             onClick={handleClose}
-            className="p-1 text-neutral-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
+            className="p-1 text-neutral-400 hover:text-neutral-700 hover:bg-neutral-200/60 rounded-lg transition-colors"
             title={t("settings.writingTools.overlay.closeTooltip")}
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
 
         {/* Selected Text Preview Snippet (if available) */}
         {inputText.trim() && mode === "select" && (
-          <div className="px-4 pt-2.5 pb-1">
-            <div className="px-3 py-1.5 bg-white/5 border border-white/5 rounded-lg text-xs text-neutral-400 truncate">
-              <span className="text-indigo-400 font-medium mr-1.5">
+          <div className="px-3.5 pt-2 pb-0.5">
+            <div className="px-2.5 py-1 bg-neutral-100/90 border border-neutral-200/70 rounded-lg text-[11px] text-neutral-600 truncate">
+              <span className="text-[#da5893] font-medium mr-1.5">
                 {t("settings.writingTools.overlay.selectedPrefix")}
               </span>
-              "{inputText.trim().slice(0, 60)}
-              {inputText.trim().length > 60 ? "..." : ""}"
+              "{inputText.trim().slice(0, 50)}
+              {inputText.trim().length > 50 ? "..." : ""}"
             </div>
           </div>
         )}
 
         {/* Content Area */}
-        <div className="flex-1 p-3 overflow-y-auto">
+        <div className="flex-1 p-2.5 overflow-y-auto">
           {mode === "select" && (
-            <div className="space-y-1.5">
+            <div className="grid grid-cols-2 gap-1.5">
               {actions.length === 0 ? (
-                <div className="p-4 text-center text-sm text-neutral-400">
+                <div className="col-span-2 p-4 text-center text-xs text-neutral-400">
                   {t("settings.writingTools.overlay.noActions")}
                 </div>
               ) : (
@@ -259,34 +268,23 @@ export const WritingToolsOverlay: React.FC = () => {
                       key={action.id}
                       onClick={() => handleActionSelect(action)}
                       onMouseEnter={() => setSelectedIndex(idx)}
-                      className={`group flex items-center justify-between px-3 py-2.5 rounded-xl cursor-pointer transition-all duration-150 border ${
+                      className={`group flex items-center gap-2.5 px-3 py-2 rounded-xl cursor-pointer transition-all duration-150 border text-xs ${
                         isSelected
-                          ? "bg-indigo-600/20 border-indigo-500/40 text-white shadow-md transform -translate-y-0.5"
-                          : "bg-white/5 border-transparent text-neutral-300 hover:bg-white/10 hover:text-white"
+                          ? "bg-pink-50/90 border-pink-400 text-neutral-900 shadow-sm ring-1 ring-pink-400/20 translate-y-[-1px]"
+                          : "bg-white border-neutral-200/80 text-neutral-700 hover:bg-neutral-50 hover:border-neutral-300 hover:text-neutral-900"
                       }`}
                     >
-                      <div className="flex items-center gap-3">
-                        <div
-                          className={`p-1.5 rounded-lg transition-colors ${
-                            isSelected
-                              ? "bg-indigo-500 text-white"
-                              : "bg-white/10 text-neutral-300 group-hover:bg-white/20 group-hover:text-white"
-                          }`}
-                        >
-                          <Icon className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <div className="text-xs font-semibold">{action.name}</div>
-                          {action.description && (
-                            <div className="text-[11px] text-neutral-400">
-                              {action.description}
-                            </div>
-                          )}
-                        </div>
+                      <div
+                        className={`p-1.5 rounded-lg shrink-0 transition-colors ${
+                          isSelected
+                            ? "bg-[#faa2ca] text-neutral-900"
+                            : "bg-neutral-100 text-neutral-500 group-hover:bg-neutral-200 group-hover:text-neutral-800"
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
                       </div>
-
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-neutral-400 group-hover:text-neutral-200">
-                        {idx + 1}
+                      <span className="font-medium text-neutral-900 truncate">
+                        {action.name}
                       </span>
                     </div>
                   );
@@ -296,16 +294,16 @@ export const WritingToolsOverlay: React.FC = () => {
           )}
 
           {mode === "processing" && (
-            <div className="h-full flex flex-col items-center justify-center space-y-3 py-6">
+            <div className="h-full flex flex-col items-center justify-center space-y-2.5 py-6">
               <div className="relative flex items-center justify-center">
-                <div className="w-12 h-12 rounded-full border-2 border-indigo-500/20 border-t-indigo-500 animate-spin" />
-                <Sparkles className="w-5 h-5 text-indigo-400 absolute" />
+                <div className="w-10 h-10 rounded-full border-2 border-pink-200 border-t-[#da5893] animate-spin" />
+                <Sparkles className="w-4 h-4 text-[#da5893] absolute" />
               </div>
               <div className="text-center">
-                <p className="text-sm font-semibold text-neutral-200">
+                <p className="text-xs font-semibold text-neutral-900">
                   {activeAction?.name}...
                 </p>
-                <p className="text-xs text-neutral-400 mt-1">
+                <p className="text-[11px] text-neutral-500 mt-0.5">
                   {t("settings.writingTools.overlay.transformingSubtitle")}
                 </p>
               </div>
@@ -313,9 +311,9 @@ export const WritingToolsOverlay: React.FC = () => {
           )}
 
           {mode === "result" && (
-            <div className="h-full flex flex-col space-y-3">
-              <div className="flex items-center justify-between text-xs text-neutral-400">
-                <span className="flex items-center gap-1 font-medium text-indigo-400">
+            <div className="h-full flex flex-col space-y-2">
+              <div className="flex items-center justify-between text-xs text-neutral-500">
+                <span className="flex items-center gap-1 font-medium text-[#da5893]">
                   <Check className="w-3.5 h-3.5" />{" "}
                   {t("settings.writingTools.overlay.resultTitle", {
                     name: activeAction?.name || "",
@@ -323,21 +321,21 @@ export const WritingToolsOverlay: React.FC = () => {
                 </span>
                 <button
                   onClick={() => setMode("select")}
-                  className="flex items-center gap-1 hover:text-white transition-colors"
+                  className="flex items-center gap-1 hover:text-neutral-900 transition-colors text-[11px]"
                 >
-                  <ChevronLeft className="w-3.5 h-3.5" />{" "}
+                  <ChevronLeft className="w-3 h-3" />{" "}
                   {t("settings.writingTools.overlay.back")}
                 </button>
               </div>
 
-              <div className="flex-1 max-h-[190px] overflow-y-auto p-3 bg-white/5 rounded-xl border border-white/10 text-xs leading-relaxed text-neutral-200 whitespace-pre-wrap select-text">
+              <div className="flex-1 max-h-[160px] overflow-y-auto p-2.5 bg-neutral-50 rounded-xl border border-neutral-200 text-xs leading-relaxed text-neutral-800 whitespace-pre-wrap select-text font-sans">
                 {resultText}
               </div>
 
-              <div className="flex items-center gap-2 pt-1">
+              <div className="flex items-center gap-2 pt-0.5">
                 <button
                   onClick={handleApply}
-                  className="flex-1 py-2 px-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-medium text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-indigo-600/30 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                  className="flex-1 py-1.5 px-3 bg-[#da5893] hover:bg-[#c44980] text-white rounded-xl font-medium text-xs flex items-center justify-center gap-1.5 shadow-md shadow-pink-500/20 transition-all hover:scale-[1.01] active:scale-[0.99]"
                 >
                   {t("settings.writingTools.overlay.replaceText")}{" "}
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -345,12 +343,12 @@ export const WritingToolsOverlay: React.FC = () => {
 
                 <button
                   onClick={handleCopy}
-                  className="py-2 px-3 bg-white/10 hover:bg-white/20 text-white rounded-xl font-medium text-xs flex items-center justify-center gap-1.5 transition-all"
+                  className="py-1.5 px-3 bg-neutral-100 hover:bg-neutral-200 text-neutral-700 border border-neutral-200 rounded-xl font-medium text-xs flex items-center justify-center gap-1.5 transition-all"
                   title={t("settings.writingTools.overlay.copy")}
                 >
                   {copied ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />{" "}
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />{" "}
                       {t("settings.writingTools.overlay.copied")}
                     </>
                   ) : (
@@ -365,21 +363,21 @@ export const WritingToolsOverlay: React.FC = () => {
           )}
 
           {mode === "error" && (
-            <div className="h-full flex flex-col items-center justify-center text-center p-4 space-y-3">
-              <div className="p-3 rounded-full bg-red-500/20 text-red-400">
-                <AlertCircle className="w-6 h-6" />
+            <div className="h-full flex flex-col items-center justify-center text-center p-3 space-y-2">
+              <div className="p-2.5 rounded-full bg-red-50 text-red-500 border border-red-100">
+                <AlertCircle className="w-5 h-5" />
               </div>
               <div>
-                <p className="text-sm font-semibold text-neutral-200">
+                <p className="text-xs font-semibold text-neutral-900">
                   {t("settings.writingTools.overlay.processingFailed")}
                 </p>
-                <p className="text-xs text-neutral-400 mt-1 max-w-[260px] line-clamp-3">
+                <p className="text-[11px] text-neutral-500 mt-0.5 max-w-[240px] line-clamp-3">
                   {errorMsg}
                 </p>
               </div>
               <button
                 onClick={() => setMode("select")}
-                className="py-1.5 px-4 bg-white/10 hover:bg-white/20 text-xs rounded-xl transition-all"
+                className="py-1 px-3 bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-xs rounded-lg border border-neutral-200 transition-all"
               >
                 {t("settings.writingTools.overlay.tryAgain")}
               </button>
