@@ -620,8 +620,8 @@ pub fn hide_recording_overlay(app_handle: &AppHandle) {
     }
 }
 
-pub const WRITING_TOOLS_WIDTH: f64 = 330.0;
-pub const WRITING_TOOLS_HEIGHT: f64 = 260.0;
+pub const WRITING_TOOLS_WIDTH: f64 = 360.0;
+pub const WRITING_TOOLS_HEIGHT: f64 = 320.0;
 
 /// Creates the writing tools overlay window (hidden by default)
 pub fn create_writing_tools_overlay(app_handle: &AppHandle) {
@@ -666,7 +666,7 @@ pub struct WritingToolsShowEvent {
 /// Displays the writing tools overlay window positioned near (mouse_x, mouse_y)
 pub fn show_writing_tools_overlay(app_handle: &AppHandle, selected_text: String, mouse_x: i32, mouse_y: i32) {
     if let Some(state) = app_handle.try_state::<crate::commands::writing_tools::WritingToolsState>() {
-        if let Ok(mut text_guard) = state.0.lock() {
+        if let Ok(mut text_guard) = state.text.lock() {
             *text_guard = selected_text.clone();
         }
     }

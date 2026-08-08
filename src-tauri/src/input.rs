@@ -216,6 +216,66 @@ pub fn send_copy_ctrl_c(enigo: &mut Enigo, hold_ms: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// Sends a Ctrl+A or Cmd+A select all command using platform-specific virtual key codes.
+pub fn send_select_all_ctrl_a(enigo: &mut Enigo, hold_ms: u64) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = enigo.key(Key::Alt, enigo::Direction::Release);
+        let _ = enigo.key(Key::Control, enigo::Direction::Release);
+        let _ = enigo.key(Key::Shift, enigo::Direction::Release);
+
+        enigo
+            .key(Key::Meta, enigo::Direction::Press)
+            .map_err(|e| format!("Failed to press Meta key: {}", e))?;
+        enigo
+            .key(Key::Other(0), enigo::Direction::Click) // 0 = kVK_ANSI_A
+            .map_err(|e| format!("Failed to click A key: {}", e))?;
+
+        std::thread::sleep(std::time::Duration::from_millis(hold_ms));
+
+        enigo
+            .key(Key::Meta, enigo::Direction::Release)
+            .map_err(|e| format!("Failed to release Meta key: {}", e))?;
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let _ = enigo.key(Key::Alt, enigo::Direction::Release);
+        let _ = enigo.key(Key::Shift, enigo::Direction::Release);
+
+        enigo
+            .key(Key::Control, enigo::Direction::Press)
+            .map_err(|e| format!("Failed to press Control key: {}", e))?;
+        enigo
+            .key(Key::Other(0x41), enigo::Direction::Click) // 0x41 = VK_A
+            .map_err(|e| format!("Failed to click A key: {}", e))?;
+
+        std::thread::sleep(std::time::Duration::from_millis(hold_ms));
+
+        enigo
+            .key(Key::Control, enigo::Direction::Release)
+            .map_err(|e| format!("Failed to release Control key: {}", e))?;
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        enigo
+            .key(Key::Control, enigo::Direction::Press)
+            .map_err(|e| format!("Failed to press Control key: {}", e))?;
+        enigo
+            .key(Key::Unicode('a'), enigo::Direction::Click)
+            .map_err(|e| format!("Failed to click A key: {}", e))?;
+
+        std::thread::sleep(std::time::Duration::from_millis(hold_ms));
+
+        enigo
+            .key(Key::Control, enigo::Direction::Release)
+            .map_err(|e| format!("Failed to release Control key: {}", e))?;
+    }
+
+    Ok(())
+}
+
 /// Sends a Ctrl+Shift+V paste command.
 /// This is commonly used in terminal applications on Linux to paste without formatting.
 /// Note: On Wayland, this may not work - callers should check for Wayland and use alternative methods.

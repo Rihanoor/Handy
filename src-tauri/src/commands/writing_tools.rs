@@ -5,9 +5,11 @@ use log::{debug, error, warn};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 
-/// Holds the captured selected text so the frontend can always retrieve it
-/// even if it missed the initial Tauri event.
-pub struct WritingToolsState(pub Mutex<String>);
+/// Holds the captured selected text and metadata so the frontend can always retrieve it.
+pub struct WritingToolsState {
+    pub text: Mutex<String>,
+    pub is_full_field: Mutex<bool>,
+}
 
 /// Stores the PID of the app that was frontmost when Writing Tools was invoked.
 /// On macOS we re-activate this app before pasting so Cmd+V goes to the right place.
@@ -85,7 +87,7 @@ fn restore_previous_app(_app: &AppHandle) -> u64 {
 #[specta::specta]
 pub fn get_writing_tools_captured_text(app: AppHandle) -> String {
     if let Some(state) = app.try_state::<WritingToolsState>() {
-        state.0.lock().map(|g| g.clone()).unwrap_or_default()
+        state.text.lock().map(|g| g.clone()).unwrap_or_default()
     } else {
         String::new()
     }
@@ -100,7 +102,7 @@ pub async fn process_writing_tool(
 ) -> Result<String, String> {
     let effective_text = if text.trim().is_empty() {
         if let Some(state) = app.try_state::<WritingToolsState>() {
-            state.0.lock().map(|g| g.clone()).unwrap_or_default()
+            state.text.lock().map(|g| g.clone()).unwrap_or_default()
         } else {
             text
         }
@@ -127,6 +129,46 @@ pub async fn process_writing_tool(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn process_custom_writing_tool(
+    app: AppHandle,
+    instruction: String,
+    text: String,
+    current_result: Option<String>,
+) -> Result<String, String> {
+    let effective_text = if text.trim().is_empty() {
+        if let Some(state) = app.try_state::<WritingToolsState>() {
+            state.text.lock().map(|g| g.clone()).unwrap_or_default()
+        } else {
+            text
+        }
+    } else {
+        text
+    };
+
+    debug!(
+        "process_custom_writing_tool called with instruction: '{}', effective_text len: {}",
+        instruction,
+        effective_text.len()
+    );
+
+    let prompt = if let Some(prev) = current_result.filter(|p| !p.trim().is_empty()) {
+        format!(
+            "You are an AI writing assistant. The user previously transformed their text into the following draft:\n\n---\n{}\n---\n\nUser follow-up instruction: {}\n\nRules:\n- Apply the user's requested change to the draft.\n- Output ONLY the modified text. No explanations, no preamble, no commentary.\n- Preserve formatting as appropriate.",
+            prev, instruction
+        )
+    } else {
+        format!(
+            "You are an AI writing assistant. Transform or respond to the user's text according to their instruction.\n\nInstruction: {}\n\nRules:\n- Output ONLY the modified text or response. No explanations, no preamble, no commentary.\n\n${{custom_words}}",
+            instruction
+        )
+    };
+
+    let settings = get_settings(&app);
+    post_process_with_custom_prompt(&settings, &effective_text, &prompt).await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn apply_writing_tool_result(app: AppHandle, text: String) -> Result<(), String> {
     // 1. Hide our overlay window immediately.
     hide_writing_tools_overlay(&app);
@@ -137,9 +179,26 @@ pub fn apply_writing_tool_result(app: AppHandle, text: String) -> Result<(), Str
     //    This mirrors the WritingTools macOS app's "previousApplication.activate()" pattern.
     let focus_delay_ms = restore_previous_app(&app);
 
+    let is_full_field = if let Some(state) = app.try_state::<WritingToolsState>() {
+        state.is_full_field.lock().map(|g| *g).unwrap_or(false)
+    } else {
+        false
+    };
+
     let app_clone = app.clone();
     app.run_on_main_thread(move || {
         std::thread::sleep(std::time::Duration::from_millis(focus_delay_ms));
+
+        if is_full_field {
+            debug!("WritingTools: full field capture detected, selecting all (Cmd+A) before paste");
+            if let Some(enigo_state) = app_clone.try_state::<crate::input::EnigoState>() {
+                if let Ok(mut enigo) = enigo_state.0.lock() {
+                    let _ = crate::input::send_select_all_ctrl_a(&mut enigo, 30);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
+
         if let Err(e) = paste(text, app_clone) {
             error!("Failed to paste writing tools result: {}", e);
         }

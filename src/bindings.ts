@@ -896,6 +896,14 @@ async processWritingTool(actionId: string, text: string) : Promise<Result<string
     else return { status: "error", error: e  as any };
 }
 },
+async processCustomWritingTool(instruction: string, text: string, currentResult: string | null) : Promise<Result<string, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("process_custom_writing_tool", { instruction, text, currentResult }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async applyWritingToolResult(text: string) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("apply_writing_tool_result", { text }) };

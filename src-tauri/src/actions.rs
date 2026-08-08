@@ -948,6 +948,11 @@ impl ShortcutAction for WritingToolsAction {
         let app_handle = app.clone();
 
         tauri::async_runtime::spawn(async move {
+            let clipboard = app_handle.clipboard();
+            let previous_text = clipboard.read_text().ok();
+            let sentinel = "__HANDY_WT_MARKER_9981__";
+            let mut is_full_field_capture = false;
+
             // 1. Try native macOS Accessibility API first (0ms delay, no clipboard pollution!)
             #[cfg(target_os = "macos")]
             let mut captured_text = crate::input::get_selected_text_ax().unwrap_or_default();
@@ -957,11 +962,9 @@ impl ShortcutAction for WritingToolsAction {
 
             // 2. If Accessibility API returned empty, fall back to simulated Cmd+C/Ctrl+C
             if captured_text.trim().is_empty() {
-                log::info!("AXSelectedText was empty or failed, falling back to simulated copy...");
+                log::info!("AXSelectedText was empty or failed, setting sentinel and trying Cmd+C...");
+                let _ = clipboard.write_text(sentinel.to_string());
                 tokio::time::sleep(Duration::from_millis(60)).await;
-
-                let clipboard = app_handle.clipboard();
-                let previous_text = clipboard.read_text().ok();
 
                 if let Some(enigo_state) = app_handle.try_state::<crate::input::EnigoState>() {
                     if let Ok(mut enigo) = enigo_state.0.lock() {
@@ -969,15 +972,53 @@ impl ShortcutAction for WritingToolsAction {
                     }
                 }
 
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                captured_text = clipboard.read_text().ok().unwrap_or_default();
+                tokio::time::sleep(Duration::from_millis(60)).await;
+                let clip_read = clipboard.read_text().ok().unwrap_or_default();
+                if clip_read != sentinel && !clip_read.trim().is_empty() {
+                    captured_text = clip_read;
+                    log::info!("Cmd+C captured highlighted text: {} chars", captured_text.len());
+                }
+            }
 
+            // 3. If STILL empty (no text was highlighted), fall back to Select All (Cmd+A) + Copy (Cmd+C) to capture active text field
+            if captured_text.trim().is_empty() {
+                log::info!("No text selected; setting sentinel and trying Select All (Cmd+A + Cmd+C)...");
+                let _ = clipboard.write_text(sentinel.to_string());
+                tokio::time::sleep(Duration::from_millis(40)).await;
+
+                if let Some(enigo_state) = app_handle.try_state::<crate::input::EnigoState>() {
+                    if let Ok(mut enigo) = enigo_state.0.lock() {
+                        let _ = crate::input::send_select_all_ctrl_a(&mut enigo, 50);
+                    }
+                    tokio::time::sleep(Duration::from_millis(60)).await;
+                    if let Ok(mut enigo) = enigo_state.0.lock() {
+                        let _ = crate::input::send_copy_ctrl_c(&mut enigo, 50);
+                    }
+                }
+
+                tokio::time::sleep(Duration::from_millis(60)).await;
+                let clip_read = clipboard.read_text().ok().unwrap_or_default();
+                if clip_read != sentinel && !clip_read.trim().is_empty() {
+                    captured_text = clip_read;
+                    is_full_field_capture = true;
+                    log::info!("Select All (Cmd+A + Cmd+C) captured full field: {} chars", captured_text.len());
+                }
+            }
+
+            // Clean up: if nothing captured, or if highlighted text was captured, restore previous clipboard
+            if captured_text.trim().is_empty() || !is_full_field_capture {
                 if let Some(ref old) = previous_text {
                     let _ = clipboard.write_text(old.clone());
                 }
             }
 
-            log::info!("WritingTools final captured text length: {} chars", captured_text.len());
+            if let Some(state) = app_handle.try_state::<crate::commands::writing_tools::WritingToolsState>() {
+                if let Ok(mut ff_guard) = state.is_full_field.lock() {
+                    *ff_guard = is_full_field_capture;
+                }
+            }
+
+            log::info!("WritingTools final captured text length: {} chars (full_field: {})", captured_text.len(), is_full_field_capture);
 
             // Wait for shortcut keys to physically release before showing the overlay window.
             // Without this, the DOM receives the keydown event for the shortcut key and

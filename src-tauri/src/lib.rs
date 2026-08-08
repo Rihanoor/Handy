@@ -716,6 +716,7 @@ pub fn run(cli_args: CliArgs) {
             commands::history::update_history_limit,
             commands::history::update_recording_retention_period,
             commands::writing_tools::process_writing_tool,
+            commands::writing_tools::process_custom_writing_tool,
             commands::writing_tools::apply_writing_tool_result,
             commands::writing_tools::close_writing_tools,
             commands::writing_tools::update_writing_tools_actions,
@@ -921,7 +922,10 @@ pub fn run(cli_args: CliArgs) {
             WEBVIEW_LOG_STREAMING.store(settings.debug_mode, Ordering::Relaxed);
             let app_handle = app.handle().clone();
             app.manage(TranscriptionCoordinator::new(app_handle.clone()));
-            app.manage(commands::writing_tools::WritingToolsState(std::sync::Mutex::new(String::new())));
+            app.manage(commands::writing_tools::WritingToolsState {
+                text: std::sync::Mutex::new(String::new()),
+                is_full_field: std::sync::Mutex::new(false),
+            });
             app.manage(commands::writing_tools::WritingToolsPreviousApp(std::sync::Mutex::new(0i32)));
 
             initialize_core_logic(&app_handle);
