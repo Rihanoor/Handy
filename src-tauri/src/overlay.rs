@@ -620,8 +620,8 @@ pub fn hide_recording_overlay(app_handle: &AppHandle) {
     }
 }
 
-pub const WRITING_TOOLS_WIDTH: f64 = 360.0;
-pub const WRITING_TOOLS_HEIGHT: f64 = 320.0;
+pub const WRITING_TOOLS_WIDTH: f64 = 370.0;
+pub const WRITING_TOOLS_HEIGHT: f64 = 330.0;
 
 /// Creates the writing tools overlay window (hidden by default)
 pub fn create_writing_tools_overlay(app_handle: &AppHandle) {
@@ -633,7 +633,7 @@ pub fn create_writing_tools_overlay(app_handle: &AppHandle) {
     .title("Writing Tools")
     .resizable(false)
     .inner_size(WRITING_TOOLS_WIDTH, WRITING_TOOLS_HEIGHT)
-    .shadow(true)
+    .shadow(false)
     .maximizable(false)
     .minimizable(false)
     .closable(false)

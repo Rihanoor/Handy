@@ -85,12 +85,20 @@ export const WritingToolsOverlay: React.FC = () => {
       if (!document.hidden) resetOnShow();
     };
 
+    const handleBlur = () => {
+      commands.closeWritingTools();
+    };
+
     document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("focus", resetOnShow);
+    window.addEventListener("blur", handleBlur);
+    const unlistenBlur = listen("tauri://blur", handleBlur);
 
     return () => {
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("focus", resetOnShow);
+      window.removeEventListener("blur", handleBlur);
+      unlistenBlur.then((unlisten) => unlisten());
     };
   }, []);
 
@@ -266,8 +274,8 @@ export const WritingToolsOverlay: React.FC = () => {
   }, [mode, actions, selectedIndex, handleClose, handleActionSelect, handleApply]);
 
   return (
-    <div className="w-full h-full p-2 flex items-center justify-center font-sans antialiased text-neutral-900 select-none">
-      <div className="w-full h-full max-h-[310px] bg-white border border-neutral-200/80 rounded-[24px] shadow-2xl shadow-black/10 flex flex-col overflow-hidden transition-all duration-200">
+    <div className="w-full h-full p-4 flex items-center justify-center font-sans antialiased text-neutral-900 select-none bg-transparent">
+      <div className="w-full h-full bg-white border border-neutral-200/80 rounded-[24px] shadow-lg shadow-black/8 flex flex-col overflow-hidden transition-all duration-200">
         {/* Header */}
         <div className="flex items-center justify-between px-4 pt-3.5 pb-1">
           <div className="flex items-center gap-2.5">
