@@ -9,6 +9,7 @@ import {
   SettingContainer,
   SettingsGroup,
   Textarea,
+  ToggleSwitch,
 } from "@/components/ui";
 import { Button } from "../../ui/Button";
 import { ResetButton } from "../../ui/ResetButton";
@@ -424,26 +425,66 @@ export const PostProcessingSettingsPrompts = React.memo(
 );
 PostProcessingSettingsPrompts.displayName = "PostProcessingSettingsPrompts";
 
+const PostProcessingGeneralSettingsComponent: React.FC = () => {
+  const { t } = useTranslation();
+  const { getSetting, updateSetting, isUpdating } = useSettings();
+
+  const enabled = getSetting("post_process_enabled") || false;
+  const alwaysApply = getSetting("always_post_process") || false;
+
+  return (
+    <SettingsGroup title={t("settings.postProcessing.general.title")}>
+      <ToggleSwitch
+        checked={enabled}
+        onChange={(val) => updateSetting("post_process_enabled", val)}
+        isUpdating={isUpdating("post_process_enabled")}
+        label={t("settings.postProcessing.general.enable.label")}
+        description={t("settings.postProcessing.general.enable.description")}
+        descriptionMode="tooltip"
+        grouped={true}
+      />
+      <ToggleSwitch
+        checked={alwaysApply}
+        onChange={(val) => updateSetting("always_post_process", val)}
+        disabled={!enabled}
+        isUpdating={isUpdating("always_post_process")}
+        label={t("settings.postProcessing.general.alwaysApply.label")}
+        description={t("settings.postProcessing.general.alwaysApply.description")}
+        descriptionMode="tooltip"
+        grouped={true}
+      />
+    </SettingsGroup>
+  );
+};
+
 export const PostProcessingSettings: React.FC = () => {
   const { t } = useTranslation();
+  const { getSetting } = useSettings();
+  const enabled = getSetting("post_process_enabled") || false;
 
   return (
     <div className="max-w-3xl w-full mx-auto space-y-6">
-      <SettingsGroup title={t("settings.postProcessing.hotkey.title")}>
-        <ShortcutInput
-          shortcutId="transcribe_with_post_process"
-          descriptionMode="tooltip"
-          grouped={true}
-        />
-      </SettingsGroup>
+      <PostProcessingGeneralSettingsComponent />
 
-      <SettingsGroup title={t("settings.postProcessing.api.title")}>
-        <PostProcessingSettingsApi />
-      </SettingsGroup>
+      {enabled && (
+        <>
+          <SettingsGroup title={t("settings.postProcessing.hotkey.title")}>
+            <ShortcutInput
+              shortcutId="transcribe_with_post_process"
+              descriptionMode="tooltip"
+              grouped={true}
+            />
+          </SettingsGroup>
 
-      <SettingsGroup title={t("settings.postProcessing.prompts.title")}>
-        <PostProcessingSettingsPrompts />
-      </SettingsGroup>
+          <SettingsGroup title={t("settings.postProcessing.api.title")}>
+            <PostProcessingSettingsApi />
+          </SettingsGroup>
+
+          <SettingsGroup title={t("settings.postProcessing.prompts.title")}>
+            <PostProcessingSettingsPrompts />
+          </SettingsGroup>
+        </>
+      )}
     </div>
   );
 };

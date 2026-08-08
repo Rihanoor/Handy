@@ -379,8 +379,19 @@
       }
     },
     "postProcessing": {
+      "general": {
+        "title": "General",
+        "enable": {
+          "label": "Enable AI Proofreading",
+          "description": "Use an AI API to proofread, fix grammar, or format transcribed text before pasting into your text field."
+        },
+        "alwaysApply": {
+          "label": "Automatically proofread standard dictations",
+          "description": "Run AI proofreading on every dictation automatically, including the primary shortcut."
+        }
+      },
       "hotkey": {
-        "title": "Hotkey"
+        "title": "Dedicated Post-Processing Hotkey"
       },
       "api": {
         "title": "API (OpenAI Compatible)",
