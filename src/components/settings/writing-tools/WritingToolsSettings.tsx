@@ -385,6 +385,17 @@ export const WritingToolsSettings: React.FC = () => {
     setShowAddForm(false);
   };
 
+  const quickDictEnabled = getSetting("writing_tools_quick_typing_dictionary") ?? true;
+
+  const handleQuickDictToggle = async (enabled: boolean) => {
+    updateSetting("writing_tools_quick_typing_dictionary", enabled);
+    try {
+      await commands.changeWritingToolsQuickTypingDictionarySetting(enabled);
+    } catch (err) {
+      console.error("Failed to update quick dictionary setting:", err);
+    }
+  };
+
   return (
     <div className="max-w-3xl w-full mx-auto space-y-6">
       <SettingsGroup
@@ -392,6 +403,30 @@ export const WritingToolsSettings: React.FC = () => {
         description={t("settings.writingTools.description")}
       >
         <div className="p-2 space-y-4">
+          <div className="p-4 rounded-xl border border-mid-gray/20 bg-mid-gray/5 flex items-center justify-between">
+            <div>
+              <h4 className="text-sm font-semibold text-text-primary">
+                {t("settings.writingTools.quickDictionaryTitle", "Quick Typed Dictionary Lookup")}
+              </h4>
+              <p className="text-xs text-text-secondary">
+                {t(
+                  "settings.writingTools.quickDictionaryDesc",
+                  "Direct typing in Writing Tools opens a 1-line edit bar and looks up English <-> Bangla meanings with English examples.",
+                )}
+              </p>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer">
+              <input
+                type="checkbox"
+                className="sr-only peer"
+                checked={quickDictEnabled}
+                onChange={(e) => handleQuickDictToggle(e.target.checked)}
+              />
+              <div className="w-9 h-5 bg-mid-gray/30 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-logo-primary"></div>
+            </label>
+          </div>
+
+
           {actions.map((action) => (
             <div
               key={action.id}

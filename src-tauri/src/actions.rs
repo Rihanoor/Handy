@@ -82,14 +82,15 @@ fn strip_think_block(s: &str) -> &str {
 }
 
 /// Build a system prompt from the user's prompt template.
-/// Removes `${output}` placeholder since the transcription is sent as the user message.
-/// Injects custom words instructions if custom_words are configured in settings.
-fn build_system_prompt(prompt_template: &str, custom_words: &[String]) -> String {
+/// Build a system prompt from the user's prompt template.
+/// Removes `${output}` placeholder since the text is sent as the user message.
+/// Injects custom words instructions if custom_words are configured in settings and requested.
+fn build_system_prompt(prompt_template: &str, custom_words: &[String], include_custom_words_instruction: bool) -> String {
     let mut base_prompt = prompt_template.replace("${output}", "").trim().to_string();
     if !custom_words.is_empty() {
         if base_prompt.contains("${custom_words}") {
             base_prompt = base_prompt.replace("${custom_words}", &custom_words.join(", "));
-        } else {
+        } else if include_custom_words_instruction {
             base_prompt.push_str("\n\nCustom Words / Proper Nouns:\n");
             base_prompt.push_str(&custom_words.join(", "));
             base_prompt.push_str("\nInstruction: Standardize any phonetically similar words, typos, misspellings, or split words (e.g., 'drop flow' or 'dropflow') to match the exact spelling and capitalization of the Custom Words listed above.");
@@ -153,8 +154,25 @@ pub async fn post_process_with_custom_prompt(
     transcription: &str,
     prompt: &str,
 ) -> Result<String, String> {
+    post_process_with_custom_prompt_internal(settings, transcription, prompt, true).await
+}
+
+pub async fn execute_writing_tool_prompt(
+    settings: &AppSettings,
+    text: &str,
+    prompt: &str,
+) -> Result<String, String> {
+    post_process_with_custom_prompt_internal(settings, text, prompt, false).await
+}
+
+async fn post_process_with_custom_prompt_internal(
+    settings: &AppSettings,
+    transcription: &str,
+    prompt: &str,
+    is_transcription_post_process: bool,
+) -> Result<String, String> {
     if is_blank_transcription(transcription) {
-        debug!("Post-processing skipped because the transcription is empty");
+        debug!("Post-processing skipped because the input text is empty");
         return Err("No text was selected. Please highlight text before using Writing Tools.".to_string());
     }
 
@@ -185,7 +203,7 @@ pub async fn post_process_with_custom_prompt(
 
     if prompt.trim().is_empty() {
         debug!("Post-processing skipped because prompt is empty");
-        return Err("The prompt for this Writing Tool action is empty.".to_string());
+        return Err("The prompt for this action is empty.".to_string());
     }
 
     let api_key = settings
@@ -202,19 +220,16 @@ pub async fn post_process_with_custom_prompt(
     }
 
     debug!(
-        "Starting LLM post-processing with provider '{}' (model: {})",
-        provider.id, model
+        "Starting LLM request with provider '{}' (model: {}, is_transcription: {})",
+        provider.id, model, is_transcription_post_process
     );
 
-    // Ask these providers to skip reasoning/thinking — post-processing rarely
-    // benefits from it and it adds seconds of latency. llm_client picks the
-    // field the endpoint understands and retries without it if rejected.
     let disable_reasoning = matches!(provider.id.as_str(), "custom" | "openrouter");
 
-    if provider.supports_structured_output {
+    if is_transcription_post_process && provider.supports_structured_output {
         debug!("Using structured outputs for provider '{}'", provider.id);
 
-        let system_prompt = build_system_prompt(prompt, &settings.custom_words);
+        let system_prompt = build_system_prompt(prompt, &settings.custom_words, true);
         let user_content = transcription.to_string();
 
         // Handle Apple Intelligence separately since it uses native Swift APIs
@@ -328,11 +343,11 @@ pub async fn post_process_with_custom_prompt(
         }
     }
 
-    // Non-structured output mode (e.g. Custom provider, Ollama, etc.)
-    let system_prompt = build_system_prompt(prompt, &settings.custom_words);
+    // Non-structured output mode (Writing Tools actions or providers without structured outputs)
+    let system_prompt = build_system_prompt(prompt, &settings.custom_words, is_transcription_post_process);
     let user_content = transcription.to_string();
 
-    debug!("Sending chat completion with separate system prompt (length: {} chars) and user content (length: {} chars)", system_prompt.len(), user_content.len());
+    debug!("Sending chat completion with system prompt (length: {} chars) and user content (length: {} chars)", system_prompt.len(), user_content.len());
 
     match crate::llm_client::send_chat_completion_with_schema(
         &provider,
@@ -348,7 +363,7 @@ pub async fn post_process_with_custom_prompt(
         Ok(Some(content)) => {
             let content = strip_invisible_chars(strip_think_block(&content));
             debug!(
-                "LLM post-processing succeeded for provider '{}'. Output length: {} chars",
+                "LLM execution succeeded for provider '{}'. Output length: {} chars",
                 provider.id,
                 content.len()
             );
@@ -360,7 +375,7 @@ pub async fn post_process_with_custom_prompt(
         }
         Err(e) => {
             error!(
-                "LLM post-processing failed for provider '{}': {}",
+                "LLM execution failed for provider '{}': {}",
                 provider.id,
                 e
             );

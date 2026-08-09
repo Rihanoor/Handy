@@ -276,6 +276,15 @@ pub fn send_select_all_ctrl_a(enigo: &mut Enigo, hold_ms: u64) -> Result<(), Str
     Ok(())
 }
 
+/// Sends a Right Arrow keypress to collapse/un-highlight active text selection in an external application.
+pub fn send_unselect_right_arrow(enigo: &mut Enigo) -> Result<(), String> {
+    enigo
+        .key(Key::RightArrow, enigo::Direction::Click)
+        .map_err(|e| format!("Failed to click Right Arrow key: {}", e))?;
+    Ok(())
+}
+
+
 /// Sends a Ctrl+Shift+V paste command.
 /// This is commonly used in terminal applications on Linux to paste without formatting.
 /// Note: On Wayland, this may not work - callers should check for Wayland and use alternative methods.

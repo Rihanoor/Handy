@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -17,8 +17,10 @@ import {
   AlertCircle,
   CheckCheck,
   Send,
+  BookOpen,
 } from "lucide-react";
 import { commands, WritingToolAction } from "@/bindings";
+import ReactMarkdown from "react-markdown";
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   "check-check": CheckCheck,
@@ -29,6 +31,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   "list-check": ListCheck,
   sparkles: Sparkles,
   pencil: Pencil,
+  book: BookOpen,
 };
 
 interface ShowPayload {
@@ -37,12 +40,13 @@ interface ShowPayload {
   y: number;
 }
 
-type Mode = "select" | "processing" | "result" | "error";
+type Mode = "select" | "quick_type" | "processing" | "result" | "error";
 
 export const WritingToolsOverlay: React.FC = () => {
   const { t } = useTranslation();
   const [mode, setMode] = useState<Mode>("select");
   const [inputText, setInputText] = useState("");
+  const [quickText, setQuickText] = useState("");
   const [resultText, setResultText] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [actions, setActions] = useState<WritingToolAction[]>([]);
@@ -50,6 +54,9 @@ export const WritingToolsOverlay: React.FC = () => {
   const [activeAction, setActiveAction] = useState<WritingToolAction | null>(null);
   const [copied, setCopied] = useState(false);
   const [customInstruction, setCustomInstruction] = useState("");
+  const quickInputRef = useRef<HTMLInputElement>(null);
+  const customInstructionInputRef = useRef<HTMLInputElement>(null);
+  const resultContainerRef = useRef<HTMLDivElement>(null);
 
   const loadActions = useCallback(async () => {
     try {
@@ -59,26 +66,54 @@ export const WritingToolsOverlay: React.FC = () => {
           (a) => a.enabled,
         );
         setActions(enabledActions);
+
+        // Dynamically adjust window height based on active actions count
+        const numRows = Math.max(1, Math.ceil((enabledActions.length || 1) / 2));
+        const snippetHeight = inputText.trim() ? 32 : 0;
+        const gridHeight = numRows * 56 - 8;
+        const calcHeight = Math.min(
+          560,
+          Math.max(200, 164 + snippetHeight + gridHeight),
+        );
+
+        try {
+          await commands.resizeWritingToolsOverlay(calcHeight);
+        } catch (e) {
+          console.error("Failed to resize writing tools overlay:", e);
+        }
       }
     } catch (err) {
       console.error("Failed to load settings:", err);
     }
-  }, []);
+  }, [inputText]);
 
   const [canTriggerAction, setCanTriggerAction] = useState(false);
 
-  // Safety net: reset ALL state the instant the window becomes visible or gains
-  // focus. This fires BEFORE Tauri events arrive, so the window can never open
-  // in a stale "processing" mode or with canTriggerAction=true from a prior run.
+  // Dynamically resize overlay window height whenever resultText changes in result mode
+  useEffect(() => {
+    if (mode === "result" && resultContainerRef.current) {
+      const textHeight = resultContainerRef.current.scrollHeight;
+      const chromeHeight = 240;
+      const targetHeight = Math.min(
+        750,
+        Math.max(220, textHeight + chromeHeight),
+      );
+      void commands.resizeWritingToolsOverlay(targetHeight);
+    }
+  }, [mode, resultText]);
+
+  // Safety net: reset ALL state the instant the window becomes visible or gains focus.
   useEffect(() => {
     const resetOnShow = () => {
       setCanTriggerAction(false);
       setMode("select");
+      setQuickText("");
       setResultText("");
       setErrorMsg("");
       setSelectedIndex(0);
       setActiveAction(null);
       setCustomInstruction("");
+      void loadActions();
     };
 
     const handleVisibility = () => {
@@ -102,10 +137,17 @@ export const WritingToolsOverlay: React.FC = () => {
     };
   }, []);
 
+  useEffect(() => {
+    if (mode === "quick_type") {
+      setTimeout(() => {
+        quickInputRef.current?.focus();
+      }, 50);
+    }
+  }, [mode]);
+
   // Listen to trigger event and captured text event
   useEffect(() => {
     const unlistenShow = listen<ShowPayload>("show-writing-tools", async (event) => {
-      // State already reset by focus/visibility handler above; just load data.
       let text = event.payload.text || "";
       if (!text) {
         try {
@@ -114,8 +156,6 @@ export const WritingToolsOverlay: React.FC = () => {
       }
       setInputText(text);
       await loadActions();
-      // Allow keyboard interaction only after a short debounce so the shortcut
-      // key has time to fully release before we start listening.
       setTimeout(() => setCanTriggerAction(true), 300);
     });
 
@@ -125,7 +165,6 @@ export const WritingToolsOverlay: React.FC = () => {
       }
     });
 
-    // On first mount, pre-load actions.
     loadActions();
 
     return () => {
@@ -143,14 +182,15 @@ export const WritingToolsOverlay: React.FC = () => {
       setActiveAction(action);
       setMode("processing");
       setErrorMsg("");
+      try {
+        await commands.resizeWritingToolsOverlay(330);
+      } catch (_) {}
 
       try {
         const res = await commands.processWritingTool(action.id, inputText);
         if (res.status === "ok") {
           setResultText(res.data);
-          // Reset mode BEFORE hiding so next show always starts at "select".
           setMode("select");
-          // Paste result into active text field and close the window.
           commands.applyWritingToolResult(res.data);
         } else {
           setErrorMsg(res.error || "No output received from AI model.");
@@ -168,13 +208,55 @@ export const WritingToolsOverlay: React.FC = () => {
     [inputText],
   );
 
+  const handleDictionarySubmit = useCallback(
+    async (query: string) => {
+      if (!query.trim()) return;
+
+      const dictAction: WritingToolAction = {
+        id: "dictionary",
+        name: `Meaning of "${query.trim()}"`,
+        description: "Bilingual English <-> Bangla Meaning",
+        prompt: "",
+        enabled: true,
+        is_default: false,
+        icon: "book",
+      };
+
+      setActiveAction(dictAction);
+      setMode("processing");
+      setErrorMsg("");
+      try {
+        await commands.resizeWritingToolsOverlay(330);
+      } catch (_) {}
+
+      try {
+        const res = await commands.processDictionaryLookup(query.trim());
+        if (res.status === "ok") {
+          setResultText(res.data);
+          setMode("result");
+        } else {
+          setErrorMsg(res.error || "No output received from AI model.");
+          setMode("error");
+        }
+      } catch (err: any) {
+        setErrorMsg(
+          typeof err === "string"
+            ? err
+            : err?.message || "Failed to process dictionary lookup.",
+        );
+        setMode("error");
+      }
+    },
+    [],
+  );
+
   const handleCustomSubmit = useCallback(
     async (instruction: string, isFollowUp = false) => {
       if (!instruction.trim()) return;
 
       const action: WritingToolAction = {
         id: "custom",
-        name: isFollowUp ? instruction : instruction,
+        name: isFollowUp ? `Follow-up: "${instruction}"` : instruction,
         description: "Custom instruction",
         prompt: instruction,
         enabled: true,
@@ -185,6 +267,9 @@ export const WritingToolsOverlay: React.FC = () => {
       setActiveAction(action);
       setMode("processing");
       setErrorMsg("");
+      try {
+        await commands.resizeWritingToolsOverlay(330);
+      } catch (_) {}
 
       try {
         const res = await commands.processCustomWritingTool(
@@ -260,6 +345,18 @@ export const WritingToolsOverlay: React.FC = () => {
             e.preventDefault();
             handleActionSelect(actions[numIndex]);
           }
+        } else if (
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.altKey &&
+          (e.key.length === 1 || e.key === "Backspace")
+        ) {
+          // Direct typing started! Switch to compact 1-line view.
+          e.preventDefault();
+          setMode("quick_type");
+          setQuickText(e.key === "Backspace" ? "" : e.key);
+          void commands.resizeWritingToolsOverlay(64);
+          void commands.undoWritingToolsFullFieldSelection();
         }
       } else if (mode === "result" && !isInputFocused) {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey || !e.shiftKey)) {
@@ -272,6 +369,52 @@ export const WritingToolsOverlay: React.FC = () => {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [mode, actions, selectedIndex, handleClose, handleActionSelect, handleApply]);
+
+  if (mode === "quick_type") {
+    return (
+      <div className="w-full h-full p-1.5 flex items-center justify-center font-sans antialiased text-neutral-900 select-none bg-transparent">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleDictionarySubmit(quickText);
+          }}
+          className="w-full h-full flex items-center gap-2 px-3 py-1.5 bg-white border border-[#F472B6] rounded-2xl shadow-lg ring-2 ring-[#F472B6]/20 transition-all"
+        >
+          <div className="w-6 h-6 rounded-lg bg-pink-100/80 text-pink-500 flex items-center justify-center shrink-0">
+            <Sparkles className="w-3.5 h-3.5" />
+          </div>
+          <input
+            ref={quickInputRef}
+            type="text"
+            value={quickText}
+            onChange={(e) => setQuickText(e.target.value)}
+            placeholder={t("settings.writingTools.overlay.quickTypePlaceholder", "Type word or text for meaning...")}
+            className="flex-1 bg-transparent border-none text-xs text-neutral-800 placeholder-neutral-400 focus:outline-none"
+            autoFocus
+          />
+          <button
+            type="submit"
+            disabled={!quickText.trim()}
+            className="w-6 h-6 rounded-lg bg-[#F472B6] hover:bg-[#E8559E] disabled:opacity-30 text-white flex items-center justify-center transition-all shrink-0 shadow-sm"
+            title="Lookup meaning"
+          >
+            <Send className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode("select");
+              void loadActions();
+            }}
+            className="w-5 h-5 rounded-full bg-neutral-100 text-neutral-400 hover:bg-neutral-200 hover:text-neutral-700 flex items-center justify-center transition-colors shrink-0"
+            title="Back"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full h-full p-4 flex items-center justify-center font-sans antialiased text-neutral-900 select-none bg-transparent">
@@ -407,7 +550,10 @@ export const WritingToolsOverlay: React.FC = () => {
                   })}
                 </span>
                 <button
-                  onClick={() => setMode("select")}
+                  onClick={() => {
+                    setMode("select");
+                    void loadActions();
+                  }}
                   className="flex items-center gap-1 hover:text-neutral-900 transition-colors text-[11px]"
                 >
                   <ChevronLeft className="w-3 h-3" />{" "}
@@ -415,8 +561,29 @@ export const WritingToolsOverlay: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex-1 max-h-[120px] overflow-y-auto p-3 bg-neutral-50 rounded-2xl border border-neutral-200/80 text-xs leading-relaxed text-neutral-800 whitespace-pre-wrap select-text font-sans">
-                {resultText}
+              <div
+                ref={resultContainerRef}
+                className="flex-1 max-h-[550px] overflow-y-auto no-scrollbar p-3 bg-neutral-50 rounded-2xl border border-neutral-200/80 text-xs leading-relaxed text-neutral-800 select-text font-sans"
+              >
+                <ReactMarkdown
+                  components={{
+                    h1: ({ children }) => (
+                      <h1 className="text-sm font-bold text-neutral-900 mb-1">{children}</h1>
+                    ),
+                    h2: ({ children }) => (
+                      <h2 className="text-sm font-bold text-neutral-900 mb-1">{children}</h2>
+                    ),
+                    h3: ({ children }) => (
+                      <h3 className="text-sm font-bold text-neutral-900 mb-1.5">{children}</h3>
+                    ),
+                    p: ({ children }) => <p className="mb-1.5 last:mb-0">{children}</p>,
+                    strong: ({ children }) => (
+                      <strong className="font-semibold text-pink-600 mr-1">{children}</strong>
+                    ),
+                  }}
+                >
+                  {resultText}
+                </ReactMarkdown>
               </div>
 
               {/* Follow-up Chat Input */}
@@ -489,7 +656,10 @@ export const WritingToolsOverlay: React.FC = () => {
                 </p>
               </div>
               <button
-                onClick={() => setMode("select")}
+                onClick={() => {
+                  setMode("select");
+                  void loadActions();
+                }}
                 className="py-1 px-3 bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-xs rounded-lg border border-neutral-200 transition-all"
               >
                 {t("settings.writingTools.overlay.tryAgain")}
@@ -503,3 +673,4 @@ export const WritingToolsOverlay: React.FC = () => {
 };
 
 export default WritingToolsOverlay;
+

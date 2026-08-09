@@ -287,7 +287,13 @@ fn initialize_core_logic(app_handle: &AppHandle) {
                 cancel_current_operation(app);
             }
             "quit" => {
+                log::info!("Quit requested via tray menu. Hiding tray icon and terminating process...");
+                tray::set_tray_visibility(app, false);
+                if let Some(tm) = app.try_state::<Arc<TranscriptionManager>>() {
+                    let _ = tm.unload_model();
+                }
                 app.exit(0);
+                std::process::exit(0);
             }
             id if id.starts_with("model_select:") => {
                 let model_id = id.strip_prefix("model_select:").unwrap().to_string();
@@ -659,6 +665,7 @@ pub fn run(cli_args: CliArgs) {
             shortcut::change_ort_accelerator_setting,
             shortcut::change_transcribe_gpu_device,
             shortcut::get_available_accelerators,
+            shortcut::change_writing_tools_quick_typing_dictionary_setting,
             shortcut::handy_keys::start_handy_keys_recording,
             shortcut::handy_keys::stop_handy_keys_recording,
             secure_input::get_secure_input_status,
@@ -721,6 +728,9 @@ pub fn run(cli_args: CliArgs) {
             commands::writing_tools::close_writing_tools,
             commands::writing_tools::update_writing_tools_actions,
             commands::writing_tools::get_writing_tools_captured_text,
+            commands::writing_tools::resize_writing_tools_overlay,
+            commands::writing_tools::undo_writing_tools_full_field_selection,
+            commands::writing_tools::process_dictionary_lookup,
             helpers::clamshell::is_laptop,
         ])
         .events(collect_events![
@@ -1009,8 +1019,9 @@ pub fn run(cli_args: CliArgs) {
             tauri::RunEvent::Reopen { .. } => {
                 show_main_window(app);
             }
-            // Teardown transcribe.cpp before exit
-            tauri::RunEvent::Exit => {
+            // Teardown transcribe.cpp and hide tray icon before exit
+            tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
+                tray::set_tray_visibility(app, false);
                 if let Some(tm) = app.try_state::<Arc<TranscriptionManager>>() {
                     let _ = tm.unload_model();
                 }

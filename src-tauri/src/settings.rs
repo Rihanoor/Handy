@@ -489,6 +489,12 @@ pub struct AppSettings {
     pub overlay_style: OverlayStyle,
     #[serde(default = "default_writing_tools_actions")]
     pub writing_tools_actions: Vec<WritingToolAction>,
+    #[serde(default = "default_writing_tools_quick_typing_dictionary")]
+    pub writing_tools_quick_typing_dictionary: bool,
+}
+
+fn default_writing_tools_quick_typing_dictionary() -> bool {
+    true
 }
 
 fn default_model() -> String {
@@ -1054,6 +1060,7 @@ pub fn get_default_settings() -> AppSettings {
         vad_enabled: default_vad_enabled(),
         overlay_style: default_overlay_style(),
         writing_tools_actions: default_writing_tools_actions(),
+        writing_tools_quick_typing_dictionary: default_writing_tools_quick_typing_dictionary(),
     }
 }
 

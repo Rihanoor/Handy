@@ -2,6 +2,7 @@ use crate::input;
 use crate::settings;
 use crate::settings::{OverlayPosition, OverlayStyle};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
 
@@ -684,6 +685,8 @@ pub fn show_writing_tools_overlay(app_handle: &AppHandle, selected_text: String,
     });
 }
 
+static LAST_WRITING_TOOLS_MOUSE_POS: Mutex<(i32, i32)> = Mutex::new((0, 0));
+
 fn show_writing_tools_overlay_on_main(
     app_handle: &AppHandle,
     window: &tauri::webview::WebviewWindow,
@@ -691,7 +694,28 @@ fn show_writing_tools_overlay_on_main(
     mouse_x: i32,
     mouse_y: i32,
 ) {
-    let (pos_x, pos_y) = calculate_writing_tools_position(app_handle, mouse_x, mouse_y);
+    if let Ok(mut pos) = LAST_WRITING_TOOLS_MOUSE_POS.lock() {
+        *pos = (mouse_x, mouse_y);
+    }
+
+    let settings = crate::settings::get_settings(app_handle);
+    let enabled_count = settings
+        .writing_tools_actions
+        .iter()
+        .filter(|a| a.enabled)
+        .count();
+
+    let num_rows = ((enabled_count.max(1) as f64) / 2.0).ceil();
+    let snippet_height = if selected_text.trim().is_empty() { 0.0 } else { 32.0 };
+    let grid_height = (num_rows * 56.0) - 8.0;
+    let calculated_height = (164.0 + snippet_height + grid_height).clamp(200.0, 750.0);
+
+    let (pos_x, pos_y) = calculate_writing_tools_position(app_handle, mouse_x, mouse_y, calculated_height);
+
+    let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize {
+        width: WRITING_TOOLS_WIDTH,
+        height: calculated_height,
+    }));
 
     let _ = window.set_position(tauri::Position::Logical(tauri::LogicalPosition {
         x: pos_x,
@@ -721,9 +745,48 @@ pub fn hide_writing_tools_overlay(app_handle: &AppHandle) {
     }
 }
 
-fn calculate_writing_tools_position(app_handle: &AppHandle, mouse_x: i32, mouse_y: i32) -> (f64, f64) {
+pub fn resize_writing_tools_overlay(app_handle: &AppHandle, height: f64) {
+    if let Some(window) = app_handle.get_webview_window("writing_tools_overlay") {
+        let (mouse_x, mouse_y) = LAST_WRITING_TOOLS_MOUSE_POS
+            .lock()
+            .map(|p| *p)
+            .unwrap_or((0, 0));
+        let handle_clone = app_handle.clone();
+        let window_clone = window.clone();
+        let _ = app_handle.run_on_main_thread(move || {
+            let max_allowed_height = if let Some(monitor) = get_monitor_with_cursor(&handle_clone) {
+                let scale = monitor.scale_factor();
+                let mon_h = monitor.size().height as f64 / scale;
+                (mon_h - 24.0).max(180.0)
+            } else {
+                750.0
+            };
+
+            let target_height = height.min(max_allowed_height);
+            let (pos_x, pos_y) =
+                calculate_writing_tools_position(&handle_clone, mouse_x, mouse_y, target_height);
+
+            let _ = window_clone.set_size(tauri::Size::Logical(tauri::LogicalSize {
+                width: WRITING_TOOLS_WIDTH,
+                height: target_height,
+            }));
+            let _ = window_clone.set_position(tauri::Position::Logical(tauri::LogicalPosition {
+                x: pos_x,
+                y: pos_y,
+            }));
+        });
+    }
+}
+
+
+fn calculate_writing_tools_position(
+    app_handle: &AppHandle,
+    mouse_x: i32,
+    mouse_y: i32,
+    window_height: f64,
+) -> (f64, f64) {
     let width = WRITING_TOOLS_WIDTH;
-    let height = WRITING_TOOLS_HEIGHT;
+    let height = window_height;
 
     if let Some(monitor) = get_monitor_with_cursor(app_handle) {
         let scale = monitor.scale_factor();

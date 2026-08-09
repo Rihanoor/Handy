@@ -1349,3 +1349,17 @@ pub async fn get_available_accelerators() -> crate::managers::transcription::Ava
         .await
         .expect("get_available_accelerators panicked")
 }
+
+#[tauri::command]
+#[specta::specta]
+pub fn change_writing_tools_quick_typing_dictionary_setting(
+    app: AppHandle,
+    enabled: bool,
+) -> Result<(), String> {
+    let mut settings = settings::get_settings(&app);
+    settings.writing_tools_quick_typing_dictionary = enabled;
+    settings::write_settings(&app, settings);
+    Ok(())
+}
+
+

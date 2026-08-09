@@ -219,6 +219,8 @@
       "shortDescriptionPlaceholder": "e.g. Translates selected text to French",
       "cancel": "Cancel",
       "addAction": "Add Action",
+      "quickDictionaryTitle": "Quick Typed Dictionary Lookup",
+      "quickDictionaryDesc": "Direct typing in Writing Tools opens a 1-line edit bar and looks up English <-> Bangla meanings with English examples.",
       "overlay": {
         "title": "Writing Tools",
         "closeTooltip": "Close (Esc)",
@@ -231,7 +233,8 @@
         "copy": "Copy",
         "copied": "Copied",
         "processingFailed": "Processing Failed",
-        "tryAgain": "Try Again"
+        "tryAgain": "Try Again",
+        "quickTypePlaceholder": "Type word or text for meaning..."
       }
     },
     "models": {

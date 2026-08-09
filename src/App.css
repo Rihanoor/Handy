@@ -130,3 +130,15 @@
   stroke: var(--color-logo-stroke);
   stroke-width: 1;
 }
+
+/* Hide scrollbar for Chrome, Safari, Firefox, Edge, IE */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
