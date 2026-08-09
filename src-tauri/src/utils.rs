@@ -127,6 +127,39 @@ pub fn is_kde_wayland() -> bool {
     is_wayland() && is_kde_plasma()
 }
 
+// Compatibility shims for prebuilt C/C++ libraries (e.g. ort-sys ONNX Runtime)
+// compiled against glibc 2.38+ ISO C23 symbols when linking on glibc <= 2.37 systems (e.g. Ubuntu 22.04).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub mod glibc_c23_compat {
+    #[no_mangle]
+    pub unsafe extern "C" fn __isoc23_strtoll(
+        nptr: *const std::ffi::c_char,
+        endptr: *mut *mut std::ffi::c_char,
+        base: std::ffi::c_int,
+    ) -> i64 {
+        libc::strtoll(nptr, endptr, base)
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn __isoc23_strtoull(
+        nptr: *const std::ffi::c_char,
+        endptr: *mut *mut std::ffi::c_char,
+        base: std::ffi::c_int,
+    ) -> u64 {
+        libc::strtoull(nptr, endptr, base)
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn __isoc23_strtol(
+        nptr: *const std::ffi::c_char,
+        endptr: *mut *mut std::ffi::c_char,
+        base: std::ffi::c_int,
+    ) -> i64 {
+        libc::strtol(nptr, endptr, base)
+    }
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
