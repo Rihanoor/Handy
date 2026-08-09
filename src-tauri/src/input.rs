@@ -22,16 +22,36 @@ pub fn get_cursor_position(app_handle: &AppHandle) -> Option<(i32, i32)> {
     enigo.location().ok()
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum AxTextResult {
+    /// Active text selection found with length > 0
+    Selection(String),
+    /// Focused UI element found, but no text is highlighted (selection range length == 0)
+    NoSelection,
+    /// Accessibility element not found or range attributes not supported
+    NotSupported,
+}
+
 /// Reads the currently selected text using macOS System-Wide Accessibility APIs (AXUIElement).
-/// Returns None if accessibility fails or no text is highlighted.
 #[cfg(target_os = "macos")]
-pub fn get_selected_text_ax() -> Option<String> {
+pub fn get_selected_text_ax() -> AxTextResult {
     use core_foundation::base::{CFRelease, CFTypeRef, TCFType};
     use core_foundation::string::{CFString, CFStringRef};
     use std::ffi::c_void;
 
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    struct CFRange {
+        location: isize,
+        length: isize,
+    }
+
     type AXUIElementRef = *const c_void;
+    type AXValueRef = *const c_void;
     type AXError = i32;
+
+    #[allow(non_upper_case_globals)]
+    const kAXValueTypeCFRange: u32 = 4;
 
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" {
@@ -41,13 +61,19 @@ pub fn get_selected_text_ax() -> Option<String> {
             attribute: CFStringRef,
             value: *mut CFTypeRef,
         ) -> AXError;
+        fn AXValueGetType(value: AXValueRef) -> u32;
+        fn AXValueGetValue(
+            value: AXValueRef,
+            value_type: u32,
+            value_ptr: *mut c_void,
+        ) -> bool;
     }
 
     unsafe {
         let system_wide = AXUIElementCreateSystemWide();
         if system_wide.is_null() {
             log::warn!("[AX] AXUIElementCreateSystemWide returned null");
-            return None;
+            return AxTextResult::NotSupported;
         }
 
         let focused_attr = CFString::new("AXFocusedUIElement");
@@ -61,10 +87,42 @@ pub fn get_selected_text_ax() -> Option<String> {
         if err != 0 || focused_element_ref.is_null() {
             log::warn!("[AX] Failed to get AXFocusedUIElement: err = {}", err);
             CFRelease(system_wide as CFTypeRef);
-            return None;
+            return AxTextResult::NotSupported;
         }
 
         let focused_element = focused_element_ref as AXUIElementRef;
+
+        // Check AXSelectedTextRange first if available.
+        // If range.length == 0, we know for a fact no text is highlighted.
+        let range_attr = CFString::new("AXSelectedTextRange");
+        let mut range_ref: CFTypeRef = std::ptr::null();
+        let range_err = AXUIElementCopyAttributeValue(
+            focused_element,
+            range_attr.as_concrete_TypeRef(),
+            &mut range_ref,
+        );
+
+        if range_err == 0 && !range_ref.is_null() {
+            let ax_val = range_ref as AXValueRef;
+            if AXValueGetType(ax_val) == kAXValueTypeCFRange {
+                let mut range = CFRange { location: 0, length: 0 };
+                if AXValueGetValue(ax_val, kAXValueTypeCFRange, &mut range as *mut _ as *mut c_void) {
+                    log::info!("[AX] AXSelectedTextRange: loc={}, len={}", range.location, range.length);
+                    CFRelease(range_ref);
+                    if range.length == 0 {
+                        log::info!("[AX] AXSelectedTextRange length is 0 (no text highlighted)");
+                        CFRelease(focused_element as CFTypeRef);
+                        CFRelease(system_wide as CFTypeRef);
+                        return AxTextResult::NoSelection;
+                    }
+                } else {
+                    CFRelease(range_ref);
+                }
+            } else {
+                CFRelease(range_ref);
+            }
+        }
+
         let selected_text_attr = CFString::new("AXSelectedText");
         let mut selected_text_ref: CFTypeRef = std::ptr::null();
         let err = AXUIElementCopyAttributeValue(
@@ -84,7 +142,7 @@ pub fn get_selected_text_ax() -> Option<String> {
 
         if err != 0 || selected_text_ref.is_null() {
             log::warn!("[AX] AXSelectedText is null or err = {}", err);
-            return None;
+            return AxTextResult::NoSelection;
         }
 
         let cf_str = CFString::wrap_under_get_rule(selected_text_ref as CFStringRef);
@@ -93,15 +151,20 @@ pub fn get_selected_text_ax() -> Option<String> {
 
         if result.trim().is_empty() {
             log::info!("[AX] Selected text string was empty");
-            None
+            AxTextResult::NoSelection
         } else {
             log::info!(
                 "[AX] Captured selected text via macOS Accessibility API: {} chars",
                 result.len()
             );
-            Some(result)
+            AxTextResult::Selection(result)
         }
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn get_selected_text_ax() -> AxTextResult {
+    AxTextResult::NotSupported
 }
 
 /// Sends a Ctrl+V or Cmd+V paste command using platform-specific virtual key codes.
