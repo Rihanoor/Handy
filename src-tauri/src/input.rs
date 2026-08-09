@@ -73,7 +73,11 @@ pub fn get_selected_text_ax() -> Option<String> {
             &mut selected_text_ref,
         );
 
-        log::info!("[AX] AXSelectedText query finished: err = {}, is_null = {}", err, selected_text_ref.is_null());
+        log::info!(
+            "[AX] AXSelectedText query finished: err = {}, is_null = {}",
+            err,
+            selected_text_ref.is_null()
+        );
 
         CFRelease(focused_element as CFTypeRef);
         CFRelease(system_wide as CFTypeRef);
@@ -91,7 +95,10 @@ pub fn get_selected_text_ax() -> Option<String> {
             log::info!("[AX] Selected text string was empty");
             None
         } else {
-            log::info!("[AX] Captured selected text via macOS Accessibility API: {} chars", result.len());
+            log::info!(
+                "[AX] Captured selected text via macOS Accessibility API: {} chars",
+                result.len()
+            );
             Some(result)
         }
     }
@@ -283,7 +290,6 @@ pub fn send_unselect_right_arrow(enigo: &mut Enigo) -> Result<(), String> {
         .map_err(|e| format!("Failed to click Right Arrow key: {}", e))?;
     Ok(())
 }
-
 
 /// Sends a Ctrl+Shift+V paste command.
 /// This is commonly used in terminal applications on Linux to paste without formatting.

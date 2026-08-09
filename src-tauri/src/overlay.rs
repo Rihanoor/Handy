@@ -8,7 +8,6 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
 
 use log::debug;
 
-
 #[cfg(not(target_os = "macos"))]
 use tauri::WebviewWindowBuilder;
 
@@ -784,7 +783,6 @@ pub fn resize_writing_tools_overlay(app_handle: &AppHandle, height: f64) {
         });
     }
 }
-
 
 fn calculate_writing_tools_position(
     app_handle: &AppHandle,

@@ -188,6 +188,10 @@
           "writing_tools_no_auto_select": {
             "name": "Writing Tools (No Auto-Select)",
             "description": "Shows Writing Tools without auto-selecting the full text field."
+          },
+          "transcribe_with_external_api": {
+            "name": "Transcribe with External API Model",
+            "description": "Optional: Dedicated hotkey to transcribe speech using an external API model (e.g. Whisper-large-v3) without post-processing."
           }
         },
         "errors": {
@@ -409,7 +413,7 @@
       },
       "customWords": {
         "title": "Custom Words",
-        "description": "Help supported models recognize names and specialized terms. Fuzzy correction is currently limited to words using A–Z and numbers.",
+        "description": "Help supported models recognize names and specialized terms. GPT Transcribe receives these as keyword hints alongside a small built-in developer glossary. Fuzzy correction is currently limited to words using A–Z and numbers.",
         "placeholder": "Add a word",
         "add": "Add",
         "remove": "Remove {{word}}",
@@ -462,6 +466,34 @@
           "placeholderWithOptions": "Search or select a model",
           "placeholderNoOptions": "Type a model name",
           "refreshModels": "Refresh models"
+        }
+      },
+      "externalModel": {
+        "title": "Secondary / External Model (API)",
+        "description": "Configure an external API model (e.g. Whisper-large-v3) triggered via a dedicated shortcut.",
+        "url": {
+          "title": "API Endpoint / Base URL",
+          "description": "OpenAI-compatible audio transcription API URL (e.g. https://api.openai.com/v1 or https://api.groq.com/openai/v1)."
+        },
+        "key": {
+          "title": "API Key",
+          "description": "API Authentication token / Bearer key for the external model service."
+        },
+        "model": {
+          "title": "Model Name",
+          "description": "Name of the audio model to request (e.g. whisper-large-v3, whisper-1)."
+        },
+        "language": {
+          "title": "Language Code",
+          "description": "Comma-separated expected language codes (e.g. 'bn,en') or 'auto'. GPT Transcribe uses all listed languages for code-switching."
+        },
+        "prompt": {
+          "title": "Steering Prompt",
+          "description": "Context and writing-style guidance for transcription. Custom Words and common developer terms are sent separately as GPT Transcribe keyword hints."
+        },
+        "bypassPostProcess": {
+          "title": "Bypass Post-Processing",
+          "description": "When enabled, external API transcriptions will output directly without running AI post-processing."
         }
       },
       "prompts": {

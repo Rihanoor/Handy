@@ -104,7 +104,6 @@ pub struct WritingToolAction {
     pub icon: String,
 }
 
-
 #[derive(Serialize, Deserialize, Debug, Clone, Type)]
 pub struct PostProcessProvider {
     pub id: String,
@@ -493,6 +492,42 @@ pub struct AppSettings {
     pub writing_tools_quick_typing_dictionary: bool,
     #[serde(default = "default_writing_tools_auto_select_full_field")]
     pub writing_tools_auto_select_full_field: bool,
+    #[serde(default = "default_external_api_url")]
+    pub external_api_url: String,
+    #[serde(default = "default_external_api_key")]
+    pub external_api_key: String,
+    #[serde(default = "default_external_api_model")]
+    pub external_api_model: String,
+    #[serde(default = "default_external_api_language")]
+    pub external_api_language: String,
+    #[serde(default = "default_external_api_prompt")]
+    pub external_api_prompt: String,
+    #[serde(default = "default_external_api_bypass_post_process")]
+    pub external_api_bypass_post_process: bool,
+}
+
+fn default_external_api_url() -> String {
+    "https://api.openai.com/v1/audio/transcriptions".to_string()
+}
+
+fn default_external_api_key() -> String {
+    "".to_string()
+}
+
+fn default_external_api_model() -> String {
+    "whisper-large-v3".to_string()
+}
+
+fn default_external_api_language() -> String {
+    "bn,en".to_string()
+}
+
+fn default_external_api_prompt() -> String {
+    "এটি বাংলা ও ইংরেজি মিশ্র technical dictation। বাংলা শব্দ বাংলা হরফে লিখুন এবং উচ্চারিত English product names ও technical terms তাদের standard Latin spelling এবং capitalization-এ রাখুন।".to_string()
+}
+
+fn default_external_api_bypass_post_process() -> bool {
+    true
 }
 
 fn default_writing_tools_auto_select_full_field() -> bool {
@@ -889,7 +924,11 @@ fn ensure_post_process_defaults(settings: &mut AppSettings) -> bool {
     } else {
         let mut default_prompts = default_post_process_prompts();
         if let Some(default_prompt) = default_prompts.pop() {
-            if let Some(p) = settings.post_process_prompts.iter_mut().find(|p| p.id == "default_proofread" || p.id == "default_improve_transcriptions") {
+            if let Some(p) = settings
+                .post_process_prompts
+                .iter_mut()
+                .find(|p| p.id == "default_proofread" || p.id == "default_improve_transcriptions")
+            {
                 p.id = default_prompt.id.clone();
                 p.name = default_prompt.name.clone();
                 p.prompt = default_prompt.prompt.clone();
@@ -901,7 +940,10 @@ fn ensure_post_process_defaults(settings: &mut AppSettings) -> bool {
         }
     }
 
-    if settings.post_process_selected_prompt_id.is_none() || settings.post_process_selected_prompt_id.as_deref() == Some("default_improve_transcriptions") {
+    if settings.post_process_selected_prompt_id.is_none()
+        || settings.post_process_selected_prompt_id.as_deref()
+            == Some("default_improve_transcriptions")
+    {
         settings.post_process_selected_prompt_id = Some("default_proofread".to_string());
         changed = true;
     }
@@ -929,15 +971,15 @@ fn ensure_writing_tools_defaults(settings: &mut AppSettings) -> bool {
         } else {
             // Action with this ID doesn't exist yet — insert at its default index
             let insert_pos = index.min(settings.writing_tools_actions.len());
-            settings.writing_tools_actions.insert(insert_pos, default_action.clone());
+            settings
+                .writing_tools_actions
+                .insert(insert_pos, default_action.clone());
             changed = true;
         }
     }
 
     changed
 }
-
-
 
 pub const SETTINGS_STORE_PATH: &str = "settings_store.json";
 
@@ -1027,9 +1069,32 @@ pub fn get_default_settings() -> AppSettings {
         ShortcutBinding {
             id: "writing_tools_no_auto_select".to_string(),
             name: "Writing Tools (No Auto-Select)".to_string(),
-            description: "Shows Writing Tools without auto-selecting the full text field.".to_string(),
+            description: "Shows Writing Tools without auto-selecting the full text field."
+                .to_string(),
             default_binding: default_writing_tools_no_auto_select_shortcut.to_string(),
             current_binding: default_writing_tools_no_auto_select_shortcut.to_string(),
+        },
+    );
+
+    #[cfg(target_os = "windows")]
+    let default_external_api_shortcut = "ctrl+alt+space";
+    #[cfg(target_os = "macos")]
+    let default_external_api_shortcut = "option+cmd+space";
+    #[cfg(target_os = "linux")]
+    let default_external_api_shortcut = "ctrl+alt+space";
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    let default_external_api_shortcut = "alt+shift+a";
+
+    bindings.insert(
+        "transcribe_with_external_api".to_string(),
+        ShortcutBinding {
+            id: "transcribe_with_external_api".to_string(),
+            name: "Transcribe with External API Model".to_string(),
+            description:
+                "Converts speech to text using an external API model (e.g. Whisper-large-v3)."
+                    .to_string(),
+            default_binding: default_external_api_shortcut.to_string(),
+            current_binding: default_external_api_shortcut.to_string(),
         },
     );
 
@@ -1097,6 +1162,12 @@ pub fn get_default_settings() -> AppSettings {
         writing_tools_actions: default_writing_tools_actions(),
         writing_tools_quick_typing_dictionary: default_writing_tools_quick_typing_dictionary(),
         writing_tools_auto_select_full_field: default_writing_tools_auto_select_full_field(),
+        external_api_url: default_external_api_url(),
+        external_api_key: default_external_api_key(),
+        external_api_model: default_external_api_model(),
+        external_api_language: default_external_api_language(),
+        external_api_prompt: default_external_api_prompt(),
+        external_api_bypass_post_process: default_external_api_bypass_post_process(),
     }
 }
 
@@ -1186,7 +1257,6 @@ pub fn get_settings(app: &AppHandle) -> AppSettings {
     if ensure_writing_tools_defaults(&mut settings) {
         store.set("settings", serde_json::to_value(&settings).unwrap());
     }
-
 
     settings
 }

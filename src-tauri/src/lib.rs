@@ -8,6 +8,7 @@ mod catalog;
 pub mod cli;
 mod clipboard;
 mod commands;
+mod external_audio_client;
 mod helpers;
 mod input;
 mod llm_client;
@@ -287,7 +288,9 @@ fn initialize_core_logic(app_handle: &AppHandle) {
                 cancel_current_operation(app);
             }
             "quit" => {
-                log::info!("Quit requested via tray menu. Hiding tray icon and terminating process...");
+                log::info!(
+                    "Quit requested via tray menu. Hiding tray icon and terminating process..."
+                );
                 tray::set_tray_visibility(app, false);
                 if let Some(tm) = app.try_state::<Arc<TranscriptionManager>>() {
                     let _ = tm.unload_model();
@@ -666,6 +669,12 @@ pub fn run(cli_args: CliArgs) {
             shortcut::change_transcribe_gpu_device,
             shortcut::get_available_accelerators,
             shortcut::change_writing_tools_quick_typing_dictionary_setting,
+            shortcut::change_external_api_url_setting,
+            shortcut::change_external_api_key_setting,
+            shortcut::change_external_api_model_setting,
+            shortcut::change_external_api_language_setting,
+            shortcut::change_external_api_prompt_setting,
+            shortcut::change_external_api_bypass_post_process_setting,
             shortcut::handy_keys::start_handy_keys_recording,
             shortcut::handy_keys::stop_handy_keys_recording,
             secure_input::get_secure_input_status,
@@ -936,7 +945,9 @@ pub fn run(cli_args: CliArgs) {
                 text: std::sync::Mutex::new(String::new()),
                 is_full_field: std::sync::Mutex::new(false),
             });
-            app.manage(commands::writing_tools::WritingToolsPreviousApp(std::sync::Mutex::new(0i32)));
+            app.manage(commands::writing_tools::WritingToolsPreviousApp(
+                std::sync::Mutex::new(0i32),
+            ));
 
             initialize_core_logic(&app_handle);
 

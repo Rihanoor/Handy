@@ -176,6 +176,18 @@ const settingUpdaters: {
     commands.changeTranscribeGpuDevice(value as number),
   extra_recording_buffer_ms: (value) =>
     commands.changeExtraRecordingBufferSetting(value as number),
+  external_api_url: (value) =>
+    commands.changeExternalApiUrlSetting(value as string),
+  external_api_key: (value) =>
+    commands.changeExternalApiKeySetting(value as string),
+  external_api_model: (value) =>
+    commands.changeExternalApiModelSetting(value as string),
+  external_api_language: (value) =>
+    commands.changeExternalApiLanguageSetting(value as string),
+  external_api_prompt: (value) =>
+    commands.changeExternalApiPromptSetting(value as string),
+  external_api_bypass_post_process: (value) =>
+    commands.changeExternalApiBypassPostProcessSetting(value as boolean),
 };
 
 export const useSettingsStore = create<SettingsStore>()(

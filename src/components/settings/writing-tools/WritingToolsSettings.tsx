@@ -1,6 +1,14 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus, RotateCcw, Trash2, Wand2, Sparkles, Settings as SettingsIcon, List } from "lucide-react";
+import {
+  Plus,
+  RotateCcw,
+  Trash2,
+  Wand2,
+  Sparkles,
+  Settings as SettingsIcon,
+  List,
+} from "lucide-react";
 import { useSettings } from "@/hooks/useSettings";
 import { commands, WritingToolAction } from "@/bindings";
 import { SettingsGroup } from "@/components/ui/SettingsGroup";
@@ -241,8 +249,12 @@ export const WritingToolsSettings: React.FC = () => {
   const [newActionDesc, setNewActionDesc] = useState("");
   const [newActionPrompt, setNewActionPrompt] = useState("");
 
-  const actions = settings?.writing_tools_actions || getSetting("writing_tools_actions") || [];
-  const autoSelectFullField = getSetting("writing_tools_auto_select_full_field") ?? true;
+  const actions =
+    settings?.writing_tools_actions ||
+    getSetting("writing_tools_actions") ||
+    [];
+  const autoSelectFullField =
+    getSetting("writing_tools_auto_select_full_field") ?? true;
 
   const handleToggleAutoSelectFullField = async (enabled: boolean) => {
     try {
@@ -384,7 +396,9 @@ export const WritingToolsSettings: React.FC = () => {
                         type="checkbox"
                         className="sr-only peer"
                         checked={action.enabled}
-                        onChange={(e) => handleToggle(action.id, e.target.checked)}
+                        onChange={(e) =>
+                          handleToggle(action.id, e.target.checked)
+                        }
                       />
                       <div className="w-9 h-5 bg-mid-gray/30 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-logo-primary"></div>
                     </label>
@@ -415,7 +429,9 @@ export const WritingToolsSettings: React.FC = () => {
                   </label>
                   <Textarea
                     value={action.prompt}
-                    onChange={(e) => handlePromptChange(action.id, e.target.value)}
+                    onChange={(e) =>
+                      handlePromptChange(action.id, e.target.value)
+                    }
                     rows={3}
                     className="font-mono text-xs w-full bg-background border border-mid-gray/20 rounded-lg p-2.5"
                   />
@@ -429,7 +445,8 @@ export const WritingToolsSettings: React.FC = () => {
                 onClick={() => setShowAddForm(true)}
                 className="w-full py-3 px-4 border border-dashed border-mid-gray/30 hover:border-logo-primary/50 rounded-xl text-xs font-semibold text-text-secondary hover:text-logo-primary flex items-center justify-center gap-2 transition-all hover:bg-logo-primary/5"
               >
-                <Plus className="w-4 h-4" /> {t("settings.writingTools.addCustomAction")}
+                <Plus className="w-4 h-4" />{" "}
+                {t("settings.writingTools.addCustomAction")}
               </button>
             ) : (
               <form
@@ -458,7 +475,9 @@ export const WritingToolsSettings: React.FC = () => {
                     <Input
                       value={newActionName}
                       onChange={(e) => setNewActionName(e.target.value)}
-                      placeholder={t("settings.writingTools.actionNamePlaceholder")}
+                      placeholder={t(
+                        "settings.writingTools.actionNamePlaceholder",
+                      )}
                       required
                     />
                   </div>
@@ -513,7 +532,10 @@ export const WritingToolsSettings: React.FC = () => {
             <div className="p-4 rounded-xl border border-mid-gray/20 bg-mid-gray/5 flex items-center justify-between">
               <div>
                 <h4 className="text-sm font-semibold text-text-primary">
-                  {t("settings.writingTools.autoSelectTitle", "Auto-select Text Field Content")}
+                  {t(
+                    "settings.writingTools.autoSelectTitle",
+                    "Auto-select Text Field Content",
+                  )}
                 </h4>
                 <p className="text-xs text-text-secondary mt-0.5">
                   {t(
@@ -527,7 +549,9 @@ export const WritingToolsSettings: React.FC = () => {
                   type="checkbox"
                   className="sr-only peer"
                   checked={autoSelectFullField}
-                  onChange={(e) => handleToggleAutoSelectFullField(e.target.checked)}
+                  onChange={(e) =>
+                    handleToggleAutoSelectFullField(e.target.checked)
+                  }
                 />
                 <div className="w-9 h-5 bg-mid-gray/30 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-logo-primary"></div>
               </label>
@@ -537,7 +561,10 @@ export const WritingToolsSettings: React.FC = () => {
             <div className="space-y-3 pt-2">
               <ShortcutInput shortcutId="writing_tools" grouped={true} />
               {autoSelectFullField && (
-                <ShortcutInput shortcutId="writing_tools_no_auto_select" grouped={true} />
+                <ShortcutInput
+                  shortcutId="writing_tools_no_auto_select"
+                  grouped={true}
+                />
               )}
             </div>
           </div>

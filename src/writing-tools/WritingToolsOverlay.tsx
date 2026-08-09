@@ -53,7 +53,9 @@ export const WritingToolsOverlay: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState("");
   const [actions, setActions] = useState<WritingToolAction[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [activeAction, setActiveAction] = useState<WritingToolAction | null>(null);
+  const [activeAction, setActiveAction] = useState<WritingToolAction | null>(
+    null,
+  );
   const [copied, setCopied] = useState(false);
   const [customInstruction, setCustomInstruction] = useState("");
   const quickInputRef = useRef<HTMLInputElement>(null);
@@ -70,7 +72,10 @@ export const WritingToolsOverlay: React.FC = () => {
         setActions(enabledActions);
 
         // Dynamically adjust window height based on active actions count
-        const numRows = Math.max(1, Math.ceil((enabledActions.length || 1) / 2));
+        const numRows = Math.max(
+          1,
+          Math.ceil((enabledActions.length || 1) / 2),
+        );
         const snippetHeight = inputText.trim() ? 32 : 0;
         const gridHeight = numRows * 56 - 8;
         const calcHeight = Math.min(
@@ -156,31 +161,39 @@ export const WritingToolsOverlay: React.FC = () => {
 
   // Listen to trigger event and captured text event
   useEffect(() => {
-    const unlistenShow = listen<ShowPayload>("show-writing-tools", async (event) => {
-      // Enter capture phase: suppress blur-close while clipboard simulation runs.
-      isCapturePhase.current = true;
-      // Safety timeout — exit capture phase even if text-captured never fires.
-      setTimeout(() => { isCapturePhase.current = false; }, 700);
+    const unlistenShow = listen<ShowPayload>(
+      "show-writing-tools",
+      async (event) => {
+        // Enter capture phase: suppress blur-close while clipboard simulation runs.
+        isCapturePhase.current = true;
+        // Safety timeout — exit capture phase even if text-captured never fires.
+        setTimeout(() => {
+          isCapturePhase.current = false;
+        }, 700);
 
-      // The backend shows the overlay before text capture is done.
-      // Render immediately with whatever text is provided (may be empty),
-      // then "writing-tools-text-captured" fills in the real text.
-      const text = event.payload.text || "";
-      setInputText(text);
-      await loadActions();
-      // Allow keyboard actions after a short guard window to absorb hotkey release.
-      setTimeout(() => setCanTriggerAction(true), 150);
-    });
-
-    const unlistenCaptured = listen<string>("writing-tools-text-captured", async (event) => {
-      // Text has arrived — exit capture phase so blur works normally again.
-      isCapturePhase.current = false;
-      if (event.payload) {
-        setInputText(event.payload);
-        // Re-run loadActions so the overlay height accounts for the text snippet.
+        // The backend shows the overlay before text capture is done.
+        // Render immediately with whatever text is provided (may be empty),
+        // then "writing-tools-text-captured" fills in the real text.
+        const text = event.payload.text || "";
+        setInputText(text);
         await loadActions();
-      }
-    });
+        // Allow keyboard actions after a short guard window to absorb hotkey release.
+        setTimeout(() => setCanTriggerAction(true), 150);
+      },
+    );
+
+    const unlistenCaptured = listen<string>(
+      "writing-tools-text-captured",
+      async (event) => {
+        // Text has arrived — exit capture phase so blur works normally again.
+        isCapturePhase.current = false;
+        if (event.payload) {
+          setInputText(event.payload);
+          // Re-run loadActions so the overlay height accounts for the text snippet.
+          await loadActions();
+        }
+      },
+    );
 
     loadActions();
 
@@ -225,47 +238,44 @@ export const WritingToolsOverlay: React.FC = () => {
     [inputText],
   );
 
-  const handleDictionarySubmit = useCallback(
-    async (query: string) => {
-      if (!query.trim()) return;
+  const handleDictionarySubmit = useCallback(async (query: string) => {
+    if (!query.trim()) return;
 
-      const dictAction: WritingToolAction = {
-        id: "dictionary",
-        name: `Meaning of "${query.trim()}"`,
-        description: "Bilingual English <-> Bangla Meaning",
-        prompt: "",
-        enabled: true,
-        is_default: false,
-        icon: "book",
-      };
+    const dictAction: WritingToolAction = {
+      id: "dictionary",
+      name: `Meaning of "${query.trim()}"`,
+      description: "Bilingual English <-> Bangla Meaning",
+      prompt: "",
+      enabled: true,
+      is_default: false,
+      icon: "book",
+    };
 
-      setActiveAction(dictAction);
-      setMode("processing");
-      setErrorMsg("");
-      try {
-        await commands.resizeWritingToolsOverlay(330);
-      } catch (_) {}
+    setActiveAction(dictAction);
+    setMode("processing");
+    setErrorMsg("");
+    try {
+      await commands.resizeWritingToolsOverlay(330);
+    } catch (_) {}
 
-      try {
-        const res = await commands.processDictionaryLookup(query.trim());
-        if (res.status === "ok") {
-          setResultText(res.data);
-          setMode("result");
-        } else {
-          setErrorMsg(res.error || "No output received from AI model.");
-          setMode("error");
-        }
-      } catch (err: any) {
-        setErrorMsg(
-          typeof err === "string"
-            ? err
-            : err?.message || "Failed to process dictionary lookup.",
-        );
+    try {
+      const res = await commands.processDictionaryLookup(query.trim());
+      if (res.status === "ok") {
+        setResultText(res.data);
+        setMode("result");
+      } else {
+        setErrorMsg(res.error || "No output received from AI model.");
         setMode("error");
       }
-    },
-    [],
-  );
+    } catch (err: any) {
+      setErrorMsg(
+        typeof err === "string"
+          ? err
+          : err?.message || "Failed to process dictionary lookup.",
+      );
+      setMode("error");
+    }
+  }, []);
 
   const handleCustomSubmit = useCallback(
     async (instruction: string, isFollowUp = false) => {
@@ -351,14 +361,21 @@ export const WritingToolsOverlay: React.FC = () => {
           setSelectedIndex((prev) => (prev + 1) % actions.length);
         } else if (e.key === "ArrowLeft") {
           e.preventDefault();
-          setSelectedIndex((prev) => (prev - 1 + actions.length) % actions.length);
+          setSelectedIndex(
+            (prev) => (prev - 1 + actions.length) % actions.length,
+          );
         } else if (e.key === "Enter") {
           e.preventDefault();
           const targetAction = actions[selectedIndex] || actions[0];
           if (targetAction) {
             handleActionSelect(targetAction);
           }
-        } else if (/^[1-9]$/.test(e.key) && !e.altKey && !e.metaKey && !e.ctrlKey) {
+        } else if (
+          /^[1-9]$/.test(e.key) &&
+          !e.altKey &&
+          !e.metaKey &&
+          !e.ctrlKey
+        ) {
           const numIndex = parseInt(e.key, 10) - 1;
           if (numIndex >= 0 && numIndex < actions.length) {
             e.preventDefault();
@@ -387,7 +404,15 @@ export const WritingToolsOverlay: React.FC = () => {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [mode, actions, selectedIndex, canTriggerAction, handleClose, handleActionSelect, handleApply]);
+  }, [
+    mode,
+    actions,
+    selectedIndex,
+    canTriggerAction,
+    handleClose,
+    handleActionSelect,
+    handleApply,
+  ]);
 
   if (mode === "quick_type") {
     return (
@@ -407,7 +432,10 @@ export const WritingToolsOverlay: React.FC = () => {
             type="text"
             value={quickText}
             onChange={(e) => setQuickText(e.target.value)}
-            placeholder={t("settings.writingTools.overlay.quickTypePlaceholder", "Type word or text for meaning...")}
+            placeholder={t(
+              "settings.writingTools.overlay.quickTypePlaceholder",
+              "Type word or text for meaning...",
+            )}
             className="flex-1 bg-transparent border-none text-xs text-neutral-800 placeholder-neutral-400 focus:outline-none"
             autoFocus
           />
@@ -616,17 +644,27 @@ export const WritingToolsOverlay: React.FC = () => {
                 <ReactMarkdown
                   components={{
                     h1: ({ children }) => (
-                      <h1 className="text-sm font-bold text-neutral-900 mb-1">{children}</h1>
+                      <h1 className="text-sm font-bold text-neutral-900 mb-1">
+                        {children}
+                      </h1>
                     ),
                     h2: ({ children }) => (
-                      <h2 className="text-sm font-bold text-neutral-900 mb-1">{children}</h2>
+                      <h2 className="text-sm font-bold text-neutral-900 mb-1">
+                        {children}
+                      </h2>
                     ),
                     h3: ({ children }) => (
-                      <h3 className="text-sm font-bold text-neutral-900 mb-1.5">{children}</h3>
+                      <h3 className="text-sm font-bold text-neutral-900 mb-1.5">
+                        {children}
+                      </h3>
                     ),
-                    p: ({ children }) => <p className="mb-1.5 last:mb-0">{children}</p>,
+                    p: ({ children }) => (
+                      <p className="mb-1.5 last:mb-0">{children}</p>
+                    ),
                     strong: ({ children }) => (
-                      <strong className="font-semibold text-pink-600 mr-1">{children}</strong>
+                      <strong className="font-semibold text-pink-600 mr-1">
+                        {children}
+                      </strong>
                     ),
                   }}
                 >
@@ -721,4 +759,3 @@ export const WritingToolsOverlay: React.FC = () => {
 };
 
 export default WritingToolsOverlay;
-

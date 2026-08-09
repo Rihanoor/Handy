@@ -8,7 +8,6 @@ export { PostProcessingSettings } from "./post-processing/PostProcessingSettings
 export { ModelsSettings } from "./models/ModelsSettings";
 export { WritingToolsSettings } from "./writing-tools/WritingToolsSettings";
 
-
 // Individual setting components
 export { MicrophoneSelector } from "./MicrophoneSelector";
 export { ChannelSelector } from "./ChannelSelector";

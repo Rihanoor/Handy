@@ -1362,4 +1362,62 @@ pub fn change_writing_tools_quick_typing_dictionary_setting(
     Ok(())
 }
 
+#[tauri::command]
+#[specta::specta]
+pub fn change_external_api_url_setting(app: AppHandle, url: String) -> Result<(), String> {
+    let mut settings = settings::get_settings(&app);
+    settings.external_api_url = url;
+    settings::write_settings(&app, settings);
+    Ok(())
+}
 
+#[tauri::command]
+#[specta::specta]
+pub fn change_external_api_key_setting(app: AppHandle, api_key: String) -> Result<(), String> {
+    let mut settings = settings::get_settings(&app);
+    settings.external_api_key = api_key;
+    settings::write_settings(&app, settings);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn change_external_api_model_setting(app: AppHandle, model: String) -> Result<(), String> {
+    let mut settings = settings::get_settings(&app);
+    settings.external_api_model = model;
+    settings::write_settings(&app, settings);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn change_external_api_language_setting(
+    app: AppHandle,
+    language: String,
+) -> Result<(), String> {
+    let mut settings = settings::get_settings(&app);
+    settings.external_api_language = language;
+    settings::write_settings(&app, settings);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn change_external_api_prompt_setting(app: AppHandle, prompt: String) -> Result<(), String> {
+    let mut settings = settings::get_settings(&app);
+    settings.external_api_prompt = prompt;
+    settings::write_settings(&app, settings);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn change_external_api_bypass_post_process_setting(
+    app: AppHandle,
+    bypass: bool,
+) -> Result<(), String> {
+    let mut settings = settings::get_settings(&app);
+    settings.external_api_bypass_post_process = bypass;
+    settings::write_settings(&app, settings);
+    Ok(())
+}

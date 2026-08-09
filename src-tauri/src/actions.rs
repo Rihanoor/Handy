@@ -25,7 +25,6 @@ use tauri::Manager;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
-
 const CANCELLATION_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
 #[derive(Clone, serde::Serialize)]
@@ -85,7 +84,11 @@ fn strip_think_block(s: &str) -> &str {
 /// Build a system prompt from the user's prompt template.
 /// Removes `${output}` placeholder since the text is sent as the user message.
 /// Injects custom words instructions if custom_words are configured in settings and requested.
-fn build_system_prompt(prompt_template: &str, custom_words: &[String], include_custom_words_instruction: bool) -> String {
+fn build_system_prompt(
+    prompt_template: &str,
+    custom_words: &[String],
+    include_custom_words_instruction: bool,
+) -> String {
     let mut base_prompt = prompt_template.replace("${output}", "").trim().to_string();
     if !custom_words.is_empty() {
         if base_prompt.contains("${custom_words}") {
@@ -138,7 +141,12 @@ async fn post_process_transcription(settings: &AppSettings, transcription: &str)
     let selected_prompt = settings
         .post_process_selected_prompt_id
         .as_ref()
-        .and_then(|id| settings.post_process_prompts.iter().find(|prompt| &prompt.id == id))
+        .and_then(|id| {
+            settings
+                .post_process_prompts
+                .iter()
+                .find(|prompt| &prompt.id == id)
+        })
         .or_else(|| settings.post_process_prompts.first());
 
     let prompt = match selected_prompt {
@@ -146,7 +154,9 @@ async fn post_process_transcription(settings: &AppSettings, transcription: &str)
         None => return None,
     };
 
-    post_process_with_custom_prompt(settings, transcription, &prompt).await.ok()
+    post_process_with_custom_prompt(settings, transcription, &prompt)
+        .await
+        .ok()
 }
 
 pub async fn post_process_with_custom_prompt(
@@ -173,7 +183,9 @@ async fn post_process_with_custom_prompt_internal(
 ) -> Result<String, String> {
     if is_blank_transcription(transcription) {
         debug!("Post-processing skipped because the input text is empty");
-        return Err("No text was selected. Please highlight text before using Writing Tools.".to_string());
+        return Err(
+            "No text was selected. Please highlight text before using Writing Tools.".to_string(),
+        );
     }
 
     let provider = match settings.active_post_process_provider().cloned() {
@@ -212,7 +224,10 @@ async fn post_process_with_custom_prompt_internal(
         .cloned()
         .unwrap_or_default();
 
-    if api_key.trim().is_empty() && provider.id != "custom" && provider.id != APPLE_INTELLIGENCE_PROVIDER_ID {
+    if api_key.trim().is_empty()
+        && provider.id != "custom"
+        && provider.id != APPLE_INTELLIGENCE_PROVIDER_ID
+    {
         return Err(format!(
             "API Key missing for '{}'. Please enter your API Key in Settings -> Post Process.",
             provider.label
@@ -240,7 +255,9 @@ async fn post_process_with_custom_prompt_internal(
                     debug!(
                         "Apple Intelligence selected but not currently available on this device"
                     );
-                    return Err("Apple Intelligence is not currently available on this device.".to_string());
+                    return Err(
+                        "Apple Intelligence is not currently available on this device.".to_string(),
+                    );
                 }
 
                 let token_limit = model.trim().parse::<i32>().unwrap_or(0);
@@ -272,7 +289,10 @@ async fn post_process_with_custom_prompt_internal(
             #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
             {
                 debug!("Apple Intelligence provider selected on unsupported platform");
-                return Err("Apple Intelligence is only supported on Apple Silicon Macs (M1/M2/M3/M4).".to_string());
+                return Err(
+                    "Apple Intelligence is only supported on Apple Silicon Macs (M1/M2/M3/M4)."
+                        .to_string(),
+                );
             }
         }
 
@@ -344,7 +364,11 @@ async fn post_process_with_custom_prompt_internal(
     }
 
     // Non-structured output mode (Writing Tools actions or providers without structured outputs)
-    let system_prompt = build_system_prompt(prompt, &settings.custom_words, is_transcription_post_process);
+    let system_prompt = build_system_prompt(
+        prompt,
+        &settings.custom_words,
+        is_transcription_post_process,
+    );
     let user_content = transcription.to_string();
 
     debug!("Sending chat completion with system prompt (length: {} chars) and user content (length: {} chars)", system_prompt.len(), user_content.len());
@@ -374,12 +398,11 @@ async fn post_process_with_custom_prompt_internal(
             Err(format!("AI model '{}' returned an empty response.", model))
         }
         Err(e) => {
-            error!(
-                "LLM execution failed for provider '{}': {}",
-                provider.id,
-                e
-            );
-            Err(format!("AI processing failed for '{}': {}", provider.label, e))
+            error!("LLM execution failed for provider '{}': {}", provider.id, e);
+            Err(format!(
+                "AI processing failed for '{}': {}",
+                provider.label, e
+            ))
         }
     }
 }
@@ -961,7 +984,10 @@ struct WritingToolsAction {
 
 impl ShortcutAction for WritingToolsAction {
     fn start(&self, app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {
-        log::info!("WritingToolsAction::start called (allow_auto_select: {})", self.allow_auto_select);
+        log::info!(
+            "WritingToolsAction::start called (allow_auto_select: {})",
+            self.allow_auto_select
+        );
         let app_handle = app.clone();
         let allow_auto_select_action = self.allow_auto_select;
 
@@ -980,7 +1006,10 @@ impl ShortcutAction for WritingToolsAction {
             #[cfg(not(target_os = "macos"))]
             let mut captured_text = String::new();
 
-            log::info!("[WritingTools] AX query result: {} chars", captured_text.len());
+            log::info!(
+                "[WritingTools] AX query result: {} chars",
+                captured_text.len()
+            );
 
             // Step 2: Show the overlay WITHOUT stealing focus.
             // save_frontmost_app() is called inside on the main thread before window.show().
@@ -990,7 +1019,10 @@ impl ShortcutAction for WritingToolsAction {
 
             // Step 3: If AX captured text, emit it and give focus to the overlay.
             if !captured_text.trim().is_empty() {
-                log::info!("[WritingTools] AX captured text instantly: {} chars", captured_text.len());
+                log::info!(
+                    "[WritingTools] AX captured text instantly: {} chars",
+                    captured_text.len()
+                );
                 let _ = app_handle.emit("writing-tools-text-captured", captured_text.clone());
                 utils::focus_writing_tools_overlay(&app_handle);
             }
@@ -998,7 +1030,9 @@ impl ShortcutAction for WritingToolsAction {
             // Step 4: If AX was empty, the original app still has focus (we didn't steal it).
             // Try Cmd+C — if text is selected it will copy it.
             if captured_text.trim().is_empty() {
-                log::info!("[WritingTools] AX empty - trying Cmd+C on still-focused original app...");
+                log::info!(
+                    "[WritingTools] AX empty - trying Cmd+C on still-focused original app..."
+                );
                 let _ = clipboard.write_text(sentinel.to_string());
                 tokio::time::sleep(Duration::from_millis(60)).await;
 
@@ -1012,7 +1046,10 @@ impl ShortcutAction for WritingToolsAction {
                 let clip_read = clipboard.read_text().ok().unwrap_or_default();
                 if clip_read != sentinel && !clip_read.trim().is_empty() {
                     captured_text = clip_read;
-                    log::info!("[WritingTools] Cmd+C captured highlighted text: {} chars", captured_text.len());
+                    log::info!(
+                        "[WritingTools] Cmd+C captured highlighted text: {} chars",
+                        captured_text.len()
+                    );
                     let _ = app_handle.emit("writing-tools-text-captured", captured_text.clone());
                     utils::focus_writing_tools_overlay(&app_handle);
                 }
@@ -1022,7 +1059,8 @@ impl ShortcutAction for WritingToolsAction {
             // The original app is still focused, so Cmd+A selects all text in the field.
             if captured_text.trim().is_empty() {
                 let settings = crate::settings::get_settings(&app_handle);
-                let allow_auto_select = allow_auto_select_action && settings.writing_tools_auto_select_full_field;
+                let allow_auto_select =
+                    allow_auto_select_action && settings.writing_tools_auto_select_full_field;
 
                 if allow_auto_select {
                     log::info!("[WritingTools] Nothing selected; auto-select enabled, trying Select All (Cmd+A + Cmd+C)...");
@@ -1044,8 +1082,12 @@ impl ShortcutAction for WritingToolsAction {
                     if clip_read != sentinel && !clip_read.trim().is_empty() {
                         captured_text = clip_read;
                         is_full_field_capture = true;
-                        log::info!("[WritingTools] Select All captured full field: {} chars", captured_text.len());
-                        let _ = app_handle.emit("writing-tools-text-captured", captured_text.clone());
+                        log::info!(
+                            "[WritingTools] Select All captured full field: {} chars",
+                            captured_text.len()
+                        );
+                        let _ =
+                            app_handle.emit("writing-tools-text-captured", captured_text.clone());
                     } else {
                         let _ = app_handle.emit("writing-tools-text-captured", String::new());
                     }
@@ -1058,7 +1100,9 @@ impl ShortcutAction for WritingToolsAction {
             }
 
             // Step 6: Store final captured text and full-field flag in state
-            if let Some(state) = app_handle.try_state::<crate::commands::writing_tools::WritingToolsState>() {
+            if let Some(state) =
+                app_handle.try_state::<crate::commands::writing_tools::WritingToolsState>()
+            {
                 if let Ok(mut text_guard) = state.text.lock() {
                     *text_guard = captured_text.clone();
                 }
@@ -1074,11 +1118,268 @@ impl ShortcutAction for WritingToolsAction {
                 }
             }
 
-            log::info!("[WritingTools] Capture complete: {} chars (full_field: {})", captured_text.len(), is_full_field_capture);
+            log::info!(
+                "[WritingTools] Capture complete: {} chars (full_field: {})",
+                captured_text.len(),
+                is_full_field_capture
+            );
         });
     }
 
     fn stop(&self, _app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {}
+}
+
+// Transcribe with External API Action
+struct TranscribeExternalApiAction;
+
+impl ShortcutAction for TranscribeExternalApiAction {
+    fn start(&self, app: &AppHandle, binding_id: &str, _shortcut_str: &str) {
+        let start_time = Instant::now();
+        debug!(
+            "TranscribeExternalApiAction::start called for binding: {}",
+            binding_id
+        );
+
+        let rm = app.state::<Arc<AudioRecordingManager>>();
+        let rm_clone = Arc::clone(&rm);
+        std::thread::spawn(move || {
+            if let Err(e) = rm_clone.preload_vad() {
+                debug!("VAD pre-load failed: {}", e);
+            }
+        });
+
+        let binding_id = binding_id.to_string();
+        change_tray_icon(app, TrayIconState::Recording);
+
+        let settings = get_settings(app);
+        let is_always_on = settings.always_on_microphone;
+
+        let vad_policy = if !settings.vad_enabled {
+            VadPolicy::Disabled
+        } else {
+            VadPolicy::Offline
+        };
+
+        match settings.overlay_style {
+            OverlayStyle::Live | OverlayStyle::Minimal => show_recording_overlay(app),
+            OverlayStyle::None => {}
+        }
+
+        let mut recording_error: Option<String> = None;
+        if is_always_on {
+            let rm_clone = Arc::clone(&rm);
+            let app_clone = app.clone();
+            std::thread::spawn(move || {
+                play_feedback_sound_blocking(&app_clone, SoundType::Start);
+                rm_clone.apply_mute();
+            });
+
+            if let Err(e) = rm.try_start_recording(&binding_id, vad_policy) {
+                debug!("Recording failed: {}", e);
+                recording_error = Some(e);
+            }
+        } else {
+            match rm.try_start_recording(&binding_id, vad_policy) {
+                Ok(()) => {
+                    let app_clone = app.clone();
+                    let rm_clone = Arc::clone(&rm);
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                        play_feedback_sound_blocking(&app_clone, SoundType::Start);
+                        rm_clone.apply_mute();
+                    });
+                }
+                Err(e) => {
+                    debug!("Failed to start recording: {}", e);
+                    recording_error = Some(e);
+                }
+            }
+        }
+
+        if recording_error.is_none() {
+            shortcut::register_cancel_shortcut(app);
+        } else {
+            utils::hide_recording_overlay(app);
+            change_tray_icon(app, TrayIconState::Idle);
+            if let Some(err) = recording_error {
+                let error_type = if is_microphone_access_denied(&err) {
+                    "microphone_permission_denied"
+                } else if is_no_input_device_error(&err) {
+                    "no_input_device"
+                } else {
+                    "unknown"
+                };
+                let _ = app.emit(
+                    "recording-error",
+                    RecordingErrorEvent {
+                        error_type: error_type.to_string(),
+                        detail: Some(err),
+                    },
+                );
+            }
+        }
+
+        debug!(
+            "TranscribeExternalApiAction::start completed in {:?}",
+            start_time.elapsed()
+        );
+    }
+
+    fn stop(&self, app: &AppHandle, binding_id: &str, _shortcut_str: &str) {
+        shortcut::unregister_cancel_shortcut(app);
+        let stop_time = Instant::now();
+        debug!(
+            "TranscribeExternalApiAction::stop called for binding: {}",
+            binding_id
+        );
+
+        let ah = app.clone();
+        let rm = Arc::clone(&app.state::<Arc<AudioRecordingManager>>());
+        let hm = Arc::clone(&app.state::<Arc<HistoryManager>>());
+
+        change_tray_icon(app, TrayIconState::Transcribing);
+        show_transcribing_overlay(app);
+
+        rm.remove_mute();
+        play_feedback_sound(app, SoundType::Stop);
+
+        let binding_id = binding_id.to_string();
+        let settings = get_settings(app);
+        let cancel_generation = rm.cancel_generation();
+
+        tauri::async_runtime::spawn(async move {
+            let _guard = FinishGuard(ah.clone());
+            if let Some(samples) = rm.stop_recording(&binding_id, cancel_generation) {
+                if rm.was_cancelled_since(cancel_generation) || samples.is_empty() {
+                    utils::hide_recording_overlay(&ah);
+                    change_tray_icon(&ah, TrayIconState::Idle);
+                    return;
+                }
+
+                let sample_count = samples.len();
+                let file_name = format!("handy-{}.wav", chrono::Utc::now().timestamp());
+                let wav_path = hm.recordings_dir().join(&file_name);
+                let wav_path_verify = wav_path.clone();
+                let samples_wav = samples.clone();
+                let wav_handle = tauri::async_runtime::spawn_blocking(move || {
+                    crate::audio_toolkit::save_wav_file(&wav_path, &samples_wav)
+                });
+
+                let transcription_result =
+                    crate::external_audio_client::transcribe_audio_via_external_api(
+                        &settings.external_api_url,
+                        &settings.external_api_key,
+                        &settings.external_api_model,
+                        &settings.external_api_language,
+                        &settings.external_api_prompt,
+                        &settings.custom_words,
+                        &samples,
+                    )
+                    .await;
+
+                let wav_saved = match wav_handle.await {
+                    Ok(Ok(())) => {
+                        crate::audio_toolkit::verify_wav_file(&wav_path_verify, sample_count)
+                            .is_ok()
+                    }
+                    _ => false,
+                };
+
+                if rm.was_cancelled_since(cancel_generation) {
+                    utils::hide_recording_overlay(&ah);
+                    change_tray_icon(&ah, TrayIconState::Idle);
+                    return;
+                }
+
+                match transcription_result {
+                    Ok(transcription) => {
+                        debug!("External API Transcription success: '{}'", transcription);
+
+                        let post_process = if settings.external_api_bypass_post_process {
+                            false
+                        } else {
+                            settings.post_process_enabled
+                        };
+
+                        if post_process {
+                            show_processing_overlay(&ah);
+                        }
+
+                        let Some(processed) = complete_unless_cancelled(
+                            process_transcription_output(&ah, &transcription, post_process),
+                            || rm.was_cancelled_since(cancel_generation),
+                        )
+                        .await
+                        else {
+                            debug!("External API transcription cancelled during output handling");
+                            utils::hide_recording_overlay(&ah);
+                            change_tray_icon(&ah, TrayIconState::Idle);
+                            return;
+                        };
+
+                        if wav_saved {
+                            let _ = hm.save_entry(
+                                file_name,
+                                transcription,
+                                post_process,
+                                processed.post_processed_text.clone(),
+                                processed.post_process_prompt.clone(),
+                            );
+                        }
+
+                        if processed.final_text.is_empty() {
+                            utils::hide_recording_overlay(&ah);
+                            change_tray_icon(&ah, TrayIconState::Idle);
+                        } else {
+                            let ah_clone = ah.clone();
+                            let rm_paste = Arc::clone(&rm);
+                            let final_text = processed.final_text;
+                            ah.run_on_main_thread(move || {
+                                if rm_paste.was_cancelled_since(cancel_generation) {
+                                    utils::hide_recording_overlay(&ah_clone);
+                                    change_tray_icon(&ah_clone, TrayIconState::Idle);
+                                    return;
+                                }
+                                match utils::paste(final_text, ah_clone.clone()) {
+                                    Ok(()) => {
+                                        debug!("External API transcription pasted successfully")
+                                    }
+                                    Err(e) => {
+                                        error!("Failed to paste transcription: {}", e);
+                                        let _ = ah_clone.emit("paste-error", ());
+                                    }
+                                }
+                                utils::hide_recording_overlay(&ah_clone);
+                                change_tray_icon(&ah_clone, TrayIconState::Idle);
+                            })
+                            .unwrap_or_else(|e| {
+                                error!("Failed main thread paste: {:?}", e);
+                                utils::hide_recording_overlay(&ah);
+                                change_tray_icon(&ah, TrayIconState::Idle);
+                            });
+                        }
+                    }
+                    Err(err) => {
+                        error!("External API transcription failed: {}", err);
+                        let _ = ah.emit("transcription-error", err.to_string());
+                        if wav_saved {
+                            let _ = hm.save_entry(file_name, String::new(), false, None, None);
+                        }
+                        utils::hide_recording_overlay(&ah);
+                        change_tray_icon(&ah, TrayIconState::Idle);
+                    }
+                }
+            } else {
+                utils::hide_recording_overlay(&ah);
+                change_tray_icon(&ah, TrayIconState::Idle);
+            }
+        });
+
+        debug!(
+            "TranscribeExternalApiAction::stop completed in {:?}",
+            stop_time.elapsed()
+        );
+    }
 }
 
 // Static Action Map
@@ -1095,16 +1396,24 @@ pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::ne
         Arc::new(TranscribeAction { post_process: true }) as Arc<dyn ShortcutAction>,
     );
     map.insert(
+        "transcribe_with_external_api".to_string(),
+        Arc::new(TranscribeExternalApiAction) as Arc<dyn ShortcutAction>,
+    );
+    map.insert(
         "cancel".to_string(),
         Arc::new(CancelAction) as Arc<dyn ShortcutAction>,
     );
     map.insert(
         "writing_tools".to_string(),
-        Arc::new(WritingToolsAction { allow_auto_select: true }) as Arc<dyn ShortcutAction>,
+        Arc::new(WritingToolsAction {
+            allow_auto_select: true,
+        }) as Arc<dyn ShortcutAction>,
     );
     map.insert(
         "writing_tools_no_auto_select".to_string(),
-        Arc::new(WritingToolsAction { allow_auto_select: false }) as Arc<dyn ShortcutAction>,
+        Arc::new(WritingToolsAction {
+            allow_auto_select: false,
+        }) as Arc<dyn ShortcutAction>,
     );
     map.insert(
         "test".to_string(),
@@ -1207,19 +1516,19 @@ mod tests {
 
         // Implicit injection
         let prompt = "Proofread text: ${output}";
-        let result = super::build_system_prompt(prompt, &custom_words);
+        let result = super::build_system_prompt(prompt, &custom_words, true);
         assert!(result.contains("Custom Words / Proper Nouns:\nDropFlow, Handy"));
         assert!(result.contains("Standardize any phonetically similar words"));
         assert!(!result.contains("${output}"));
 
         // Explicit placeholder replacement
         let prompt_with_var = "Vocabulary: ${custom_words}\nProofread: ${output}";
-        let result_var = super::build_system_prompt(prompt_with_var, &custom_words);
+        let result_var = super::build_system_prompt(prompt_with_var, &custom_words, true);
         assert_eq!(result_var, "Vocabulary: DropFlow, Handy\nProofread:");
 
         // Empty custom words
         let empty_words: Vec<String> = vec![];
-        let result_empty = super::build_system_prompt(prompt_with_var, &empty_words);
+        let result_empty = super::build_system_prompt(prompt_with_var, &empty_words, true);
         assert_eq!(result_empty, "Vocabulary: \nProofread:");
     }
 }

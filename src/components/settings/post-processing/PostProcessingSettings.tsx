@@ -449,7 +449,9 @@ const PostProcessingGeneralSettingsComponent: React.FC = () => {
         disabled={!enabled}
         isUpdating={isUpdating("always_post_process")}
         label={t("settings.postProcessing.general.alwaysApply.label")}
-        description={t("settings.postProcessing.general.alwaysApply.description")}
+        description={t(
+          "settings.postProcessing.general.alwaysApply.description",
+        )}
         descriptionMode="tooltip"
         grouped={true}
       />

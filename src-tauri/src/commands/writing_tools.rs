@@ -25,9 +25,7 @@ pub fn save_frontmost_app(app: &AppHandle) {
     let pid: i32 = autoreleasepool(|_| {
         let workspace = NSWorkspace::sharedWorkspace();
         let frontmost = workspace.frontmostApplication();
-        frontmost
-            .map(|a| a.processIdentifier())
-            .unwrap_or(0)
+        frontmost.map(|a| a.processIdentifier()).unwrap_or(0)
     });
 
     if pid != 0 {
@@ -62,13 +60,11 @@ fn restore_previous_app(app: &AppHandle) -> u64 {
     }
 
     autoreleasepool(|_| {
-        let running_app =
-            NSRunningApplication::runningApplicationWithProcessIdentifier(pid);
+        let running_app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid);
         if let Some(app_ref) = running_app {
             #[allow(deprecated)]
-            let _ = app_ref.activateWithOptions(
-                NSApplicationActivationOptions::ActivateIgnoringOtherApps,
-            );
+            let _ = app_ref
+                .activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
             debug!("WritingTools: restored focus to PID={}", pid);
         } else {
             warn!("WritingTools: could not find running app with PID={}", pid);
@@ -258,7 +254,9 @@ pub fn undo_writing_tools_full_field_selection(app: AppHandle) -> Result<(), Str
     };
 
     if was_full_field {
-        debug!("WritingTools: direct typing detected, un-selecting full field in external application");
+        debug!(
+            "WritingTools: direct typing detected, un-selecting full field in external application"
+        );
         let focus_delay_ms = restore_previous_app(&app);
         let app_clone = app.clone();
         app.run_on_main_thread(move || {
@@ -276,10 +274,7 @@ pub fn undo_writing_tools_full_field_selection(app: AppHandle) -> Result<(), Str
 
 #[tauri::command]
 #[specta::specta]
-pub async fn process_dictionary_lookup(
-    app: AppHandle,
-    text: String,
-) -> Result<String, String> {
+pub async fn process_dictionary_lookup(app: AppHandle, text: String) -> Result<String, String> {
     let query = text.trim();
     if query.is_empty() {
         return Err("Please enter text to look up.".to_string());
@@ -293,4 +288,3 @@ pub async fn process_dictionary_lookup(
     let settings = get_settings(&app);
     execute_writing_tool_prompt(&settings, query, &prompt).await
 }
-

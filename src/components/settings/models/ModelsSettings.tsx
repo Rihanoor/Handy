@@ -18,6 +18,7 @@ import {
   supportsLanguageCode,
 } from "@/lib/constants/languages.ts";
 import type { ModelInfo } from "@/bindings";
+import { ExternalModelSettings } from "./ExternalModelSettings";
 
 // check if model supports a language based on its supported_languages list
 const modelSupportsLanguage = (model: ModelInfo, langCode: string): boolean => {
@@ -32,6 +33,7 @@ const isLegacyModel = (model: ModelInfo): boolean =>
 
 export const ModelsSettings: React.FC = () => {
   const { t } = useTranslation();
+  const [activeTab, setActiveTab] = useState<"local" | "external">("local");
   const [switchingModelId, setSwitchingModelId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [filterStreaming, setFilterStreaming] = useState(false);
@@ -246,187 +248,162 @@ export const ModelsSettings: React.FC = () => {
         </p>
       </div>
 
-      {/* Search bar — filter the catalog by name or description */}
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text/40 pointer-events-none" />
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder={t("settings.models.searchPlaceholder")}
-          className="w-full pl-9 pr-3 py-2 text-sm bg-mid-gray/10 border border-mid-gray/40 rounded-lg focus:outline-none focus:ring-1 focus:ring-logo-primary placeholder:text-text/40"
-        />
+      {/* Tabs navigation */}
+      <div className="flex border-b border-mid-gray/20 mb-4 space-x-6">
+        <button
+          type="button"
+          onClick={() => setActiveTab("local")}
+          className={`pb-2.5 text-sm font-medium transition-colors border-b-2 -mb-px cursor-pointer ${
+            activeTab === "local"
+              ? "text-logo-primary border-logo-primary font-semibold"
+              : "text-text/60 border-transparent hover:text-text"
+          }`}
+        >
+          {t("settings.models.tabs.local", "Local Models")}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("external")}
+          className={`pb-2.5 text-sm font-medium transition-colors border-b-2 -mb-px cursor-pointer ${
+            activeTab === "external"
+              ? "text-logo-primary border-logo-primary font-semibold"
+              : "text-text/60 border-transparent hover:text-text"
+          }`}
+        >
+          {t("settings.models.tabs.external", "External API Model")}
+        </button>
       </div>
 
-      <div className="space-y-6">
-        {/* Downloaded Models Section — header always visible so filter stays accessible */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-medium text-text/60">
-              {t("settings.models.yourModels")}
-            </h2>
-            <div className="flex items-center gap-2">
-              {/* Rescan local sources for models added outside Handy */}
-              <button
-                type="button"
-                onClick={() => rescanLocalModels()}
-                disabled={isRescanning}
-                title={t("settings.models.rescan.tooltip")}
-                aria-label={t("settings.models.rescan.tooltip")}
-                className="flex items-center justify-center w-8 h-8 text-sm font-medium rounded-lg bg-mid-gray/10 text-text/60 hover:bg-mid-gray/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${isRescanning ? "animate-spin" : ""}`}
-                />
-              </button>
+      {activeTab === "external" ? (
+        <ExternalModelSettings />
+      ) : (
+        <>
+          {/* Search bar — filter the catalog by name or description */}
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text/40 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t("settings.models.searchPlaceholder")}
+              className="w-full pl-9 pr-3 py-2 text-sm bg-mid-gray/10 border border-mid-gray/40 rounded-lg focus:outline-none focus:ring-1 focus:ring-logo-primary placeholder:text-text/40"
+            />
+          </div>
 
-              {/* Vertical divider separating action from filters */}
-              <div className="h-4 w-px bg-mid-gray/30 mx-0.5" />
-              <button
-                type="button"
-                onClick={() => setFilterStreaming((enabled) => !enabled)}
-                title={t("settings.models.filters.streaming")}
-                aria-label={t("settings.models.filters.streaming")}
-                aria-pressed={filterStreaming}
-                className={`flex items-center justify-center w-8 h-8 text-sm font-medium rounded-lg transition-colors ${
-                  filterStreaming
-                    ? "bg-logo-primary/20 text-logo-primary hover:bg-logo-primary/30"
-                    : "bg-mid-gray/10 text-text/60 hover:bg-mid-gray/20"
-                }`}
-              >
-                <AudioLines className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilterTranslation((enabled) => !enabled)}
-                title={t("settings.models.filters.translation")}
-                aria-label={t("settings.models.filters.translation")}
-                aria-pressed={filterTranslation}
-                className={`flex items-center justify-center w-8 h-8 text-sm font-medium rounded-lg transition-colors ${
-                  filterTranslation
-                    ? "bg-logo-primary/20 text-logo-primary hover:bg-logo-primary/30"
-                    : "bg-mid-gray/10 text-text/60 hover:bg-mid-gray/20"
-                }`}
-              >
-                <Languages className="w-3.5 h-3.5" />
-              </button>
-              {/* Language filter dropdown */}
-              <div className="relative" ref={languageDropdownRef}>
-                <button
-                  type="button"
-                  onClick={() => setLanguageDropdownOpen(!languageDropdownOpen)}
-                  className={`flex items-center gap-1.5 h-8 px-3 text-sm font-medium rounded-lg transition-colors ${
-                    languageFilter !== "all"
-                      ? "bg-logo-primary/20 text-logo-primary"
-                      : "bg-mid-gray/10 text-text/60 hover:bg-mid-gray/20"
-                  }`}
-                >
-                  <Globe className="w-3.5 h-3.5" />
-                  <span className="max-w-[120px] truncate">
-                    {selectedLanguageLabel}
-                  </span>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 transition-transform ${
-                      languageDropdownOpen ? "rotate-180" : ""
-                    }`}
-                  />
-                </button>
+          <div className="space-y-6">
+            {/* Downloaded Models Section */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-medium text-text/60">
+                  {t("settings.models.yourModels")}
+                </h2>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => rescanLocalModels()}
+                    disabled={isRescanning}
+                    className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-text/70 hover:text-text hover:bg-mid-gray/15 active:bg-mid-gray/25 rounded-md transition-colors disabled:opacity-50 border border-mid-gray/30"
+                    title={t("settings.models.rescanTooltip")}
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${isRescanning ? "animate-spin" : ""}`}
+                    />
+                    <span>
+                      {isRescanning
+                        ? t("settings.models.rescanning")
+                        : t("settings.models.rescanButton")}
+                    </span>
+                  </button>
 
-                {languageDropdownOpen && (
-                  <div className="absolute top-full right-0 mt-1 w-56 bg-background border border-mid-gray/80 rounded-lg shadow-lg z-50 overflow-hidden">
-                    <div className="p-2 border-b border-mid-gray/40">
-                      <input
-                        ref={languageSearchInputRef}
-                        type="text"
-                        value={languageSearch}
-                        onChange={(e) => setLanguageSearch(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (
-                            e.key === "Enter" &&
-                            filteredLanguages.length > 0
-                          ) {
-                            setLanguageFilter(filteredLanguages[0].value);
-                            setLanguageDropdownOpen(false);
-                            setLanguageSearch("");
-                          } else if (e.key === "Escape") {
-                            setLanguageDropdownOpen(false);
-                            setLanguageSearch("");
-                          }
-                        }}
-                        placeholder={t(
-                          "settings.general.language.searchPlaceholder",
-                        )}
-                        className="w-full px-2 py-1 text-sm bg-mid-gray/10 border border-mid-gray/40 rounded-md focus:outline-none focus:ring-1 focus:ring-logo-primary"
-                      />
-                    </div>
-                    <div className="max-h-48 overflow-y-auto">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLanguageFilter("all");
-                          setLanguageDropdownOpen(false);
-                          setLanguageSearch("");
-                        }}
-                        className={`w-full px-3 py-1.5 text-sm text-left transition-colors ${
-                          languageFilter === "all"
-                            ? "bg-logo-primary/20 text-logo-primary font-semibold"
-                            : "hover:bg-mid-gray/10"
-                        }`}
-                      >
-                        {t("settings.models.filters.allLanguages")}
-                      </button>
-                      {filteredLanguages.map((lang) => (
-                        <button
-                          key={lang.value}
-                          type="button"
-                          onClick={() => {
-                            setLanguageFilter(lang.value);
-                            setLanguageDropdownOpen(false);
-                            setLanguageSearch("");
-                          }}
-                          className={`w-full px-3 py-1.5 text-sm text-left transition-colors ${
-                            languageFilter === lang.value
-                              ? "bg-logo-primary/20 text-logo-primary font-semibold"
-                              : "hover:bg-mid-gray/10"
-                          }`}
-                        >
-                          {lang.label}
-                        </button>
-                      ))}
-                      {filteredLanguages.length === 0 && (
-                        <div className="px-3 py-2 text-sm text-text/50 text-center">
-                          {t("settings.general.language.noResults")}
+                  <div className="relative" ref={languageDropdownRef}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLanguageDropdownOpen(!languageDropdownOpen)
+                      }
+                      className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full transition-colors ${
+                        languageFilter !== "all"
+                          ? "bg-logo-primary/10 text-logo-primary border border-logo-primary/30"
+                          : "bg-mid-gray/15 hover:bg-mid-gray/25 text-text/80"
+                      }`}
+                    >
+                      <Globe className="w-3.5 h-3.5" />
+                      <span>{selectedLanguageLabel}</span>
+                      <ChevronDown className="w-3 h-3 text-text/60" />
+                    </button>
+
+                    {languageDropdownOpen && (
+                      <div className="absolute right-0 mt-1 w-64 bg-card-bg border border-mid-gray/30 rounded-lg shadow-lg z-50 py-1 text-xs">
+                        <div className="px-2 py-1.5 border-b border-mid-gray/20">
+                          <div className="relative">
+                            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text/40" />
+                            <input
+                              ref={languageSearchInputRef}
+                              type="text"
+                              value={languageSearch}
+                              onChange={(e) =>
+                                setLanguageSearch(e.target.value)
+                              }
+                              placeholder={t(
+                                "settings.models.filters.searchLanguagePlaceholder",
+                              )}
+                              className="w-full pl-8 pr-2 py-1 bg-mid-gray/10 border border-mid-gray/30 rounded text-xs focus:outline-none focus:border-logo-primary"
+                            />
+                          </div>
                         </div>
-                      )}
-                    </div>
+
+                        <div className="max-h-48 overflow-y-auto py-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLanguageFilter("all");
+                              setLanguageDropdownOpen(false);
+                              setLanguageSearch("");
+                            }}
+                            className={`w-full text-left px-3 py-1.5 hover:bg-mid-gray/15 transition-colors flex items-center justify-between ${
+                              languageFilter === "all"
+                                ? "text-logo-primary font-medium bg-logo-primary/5"
+                                : "text-text/80"
+                            }`}
+                          >
+                            <span>
+                              {t("settings.models.filters.allLanguages")}
+                            </span>
+                            {languageFilter === "all" && (
+                              <div className="w-1.5 h-1.5 rounded-full bg-logo-primary" />
+                            )}
+                          </button>
+
+                          {filteredLanguages.map((lang) => (
+                            <button
+                              key={lang.value}
+                              type="button"
+                              onClick={() => {
+                                setLanguageFilter(lang.value);
+                                setLanguageDropdownOpen(false);
+                                setLanguageSearch("");
+                              }}
+                              className={`w-full text-left px-3 py-1.5 hover:bg-mid-gray/15 transition-colors flex items-center justify-between ${
+                                languageFilter === lang.value
+                                  ? "text-logo-primary font-medium bg-logo-primary/5"
+                                  : "text-text/80"
+                              }`}
+                            >
+                              <span>{lang.label}</span>
+                              {languageFilter === lang.value && (
+                                <div className="w-1.5 h-1.5 rounded-full bg-logo-primary" />
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
+                </div>
               </div>
             </div>
-          </div>
-          {downloadedModels.map((model: ModelInfo) => (
-            <ModelCard
-              key={model.id}
-              model={model}
-              status={getModelStatus(model.id)}
-              onSelect={handleModelSelect}
-              onDownload={handleModelDownload}
-              onDelete={handleModelDelete}
-              onCancel={handleModelCancel}
-              downloadProgress={getDownloadProgress(model.id)}
-              downloadSpeed={getDownloadSpeed(model.id)}
-              showRecommended={false}
-            />
-          ))}
-        </div>
 
-        {/* Available Models Section */}
-        {availableModels.length > 0 && (
-          <div className="space-y-3">
-            <h2 className="text-sm font-medium text-text/60">
-              {t("settings.models.availableModels")}
-            </h2>
-            {availableModels.map((model: ModelInfo) => (
+            {downloadedModels.map((model: ModelInfo) => (
               <ModelCard
                 key={model.id}
                 model={model}
@@ -437,17 +414,39 @@ export const ModelsSettings: React.FC = () => {
                 onCancel={handleModelCancel}
                 downloadProgress={getDownloadProgress(model.id)}
                 downloadSpeed={getDownloadSpeed(model.id)}
-                showRecommended={true}
+                showRecommended={false}
               />
             ))}
           </div>
-        )}
-        {filteredModels.length === 0 && (
-          <div className="text-center py-8 text-text/50">
-            {t("settings.models.noModelsMatch")}
-          </div>
-        )}
-      </div>
+
+          {availableModels.length > 0 && (
+            <div className="space-y-3">
+              <h2 className="text-sm font-medium text-text/60">
+                {t("settings.models.availableModels")}
+              </h2>
+              {availableModels.map((model: ModelInfo) => (
+                <ModelCard
+                  key={model.id}
+                  model={model}
+                  status={getModelStatus(model.id)}
+                  onSelect={handleModelSelect}
+                  onDownload={handleModelDownload}
+                  onDelete={handleModelDelete}
+                  onCancel={handleModelCancel}
+                  downloadProgress={getDownloadProgress(model.id)}
+                  downloadSpeed={getDownloadSpeed(model.id)}
+                  showRecommended={true}
+                />
+              ))}
+            </div>
+          )}
+          {filteredModels.length === 0 && (
+            <div className="text-center py-8 text-text/50">
+              {t("settings.models.noModelsMatch")}
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 };

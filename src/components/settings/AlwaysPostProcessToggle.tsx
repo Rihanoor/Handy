@@ -24,7 +24,9 @@ export const AlwaysPostProcessToggle: React.FC<AlwaysPostProcessToggleProps> =
         onChange={(val: boolean) => updateSetting("always_post_process", val)}
         isUpdating={isUpdating("always_post_process")}
         label={t("settings.postProcessing.general.alwaysApply.label")}
-        description={t("settings.postProcessing.general.alwaysApply.description")}
+        description={t(
+          "settings.postProcessing.general.alwaysApply.description",
+        )}
         descriptionMode={descriptionMode}
         grouped={grouped}
       />
