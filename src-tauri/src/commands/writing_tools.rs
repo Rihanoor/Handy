@@ -5,10 +5,9 @@ use log::{debug, error, warn};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 
-/// Holds the captured selected text and metadata so the frontend can always retrieve it.
+/// Holds the captured selected text so the frontend can always retrieve it.
 pub struct WritingToolsState {
     pub text: Mutex<String>,
-    pub is_full_field: Mutex<bool>,
 }
 
 /// Stores the PID of the app that was frontmost when Writing Tools was invoked.
@@ -180,28 +179,11 @@ pub fn apply_writing_tool_result(app: AppHandle, text: String) -> Result<(), Str
 
     // 2. Re-activate the app that had focus before Writing Tools appeared,
     //    wait for the OS to complete the focus switch, then paste.
-    //    This mirrors the WritingTools macOS app's "previousApplication.activate()" pattern.
     let focus_delay_ms = restore_previous_app(&app);
-
-    let is_full_field = if let Some(state) = app.try_state::<WritingToolsState>() {
-        state.is_full_field.lock().map(|g| *g).unwrap_or(false)
-    } else {
-        false
-    };
 
     let app_clone = app.clone();
     app.run_on_main_thread(move || {
         std::thread::sleep(std::time::Duration::from_millis(focus_delay_ms));
-
-        if is_full_field {
-            debug!("WritingTools: full field capture detected, selecting all (Cmd+A) before paste");
-            if let Some(enigo_state) = app_clone.try_state::<crate::input::EnigoState>() {
-                if let Ok(mut enigo) = enigo_state.0.lock() {
-                    let _ = crate::input::send_select_all_ctrl_a(&mut enigo, 30);
-                }
-            }
-            std::thread::sleep(std::time::Duration::from_millis(40));
-        }
 
         if let Err(e) = paste(text, app_clone) {
             error!("Failed to paste writing tools result: {}", e);
@@ -235,40 +217,6 @@ pub fn update_writing_tools_actions(
 #[specta::specta]
 pub fn resize_writing_tools_overlay(app: AppHandle, height: f64) -> Result<(), String> {
     crate::overlay::resize_writing_tools_overlay(&app, height);
-    Ok(())
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn undo_writing_tools_full_field_selection(app: AppHandle) -> Result<(), String> {
-    let was_full_field = if let Some(state) = app.try_state::<WritingToolsState>() {
-        if let Ok(mut guard) = state.is_full_field.lock() {
-            let prev = *guard;
-            *guard = false;
-            prev
-        } else {
-            false
-        }
-    } else {
-        false
-    };
-
-    if was_full_field {
-        debug!(
-            "WritingTools: direct typing detected, un-selecting full field in external application"
-        );
-        let focus_delay_ms = restore_previous_app(&app);
-        let app_clone = app.clone();
-        app.run_on_main_thread(move || {
-            std::thread::sleep(std::time::Duration::from_millis(focus_delay_ms));
-            if let Some(enigo_state) = app_clone.try_state::<crate::input::EnigoState>() {
-                if let Ok(mut enigo) = enigo_state.0.lock() {
-                    let _ = crate::input::send_unselect_right_arrow(&mut enigo);
-                }
-            }
-        })
-        .map_err(|e| format!("Failed to run undo selection on main thread: {:?}", e))?;
-    }
     Ok(())
 }
 

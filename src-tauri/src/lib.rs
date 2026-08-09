@@ -738,7 +738,6 @@ pub fn run(cli_args: CliArgs) {
             commands::writing_tools::update_writing_tools_actions,
             commands::writing_tools::get_writing_tools_captured_text,
             commands::writing_tools::resize_writing_tools_overlay,
-            commands::writing_tools::undo_writing_tools_full_field_selection,
             commands::writing_tools::process_dictionary_lookup,
             helpers::clamshell::is_laptop,
         ])
@@ -943,7 +942,6 @@ pub fn run(cli_args: CliArgs) {
             app.manage(TranscriptionCoordinator::new(app_handle.clone()));
             app.manage(commands::writing_tools::WritingToolsState {
                 text: std::sync::Mutex::new(String::new()),
-                is_full_field: std::sync::Mutex::new(false),
             });
             app.manage(commands::writing_tools::WritingToolsPreviousApp(
                 std::sync::Mutex::new(0i32),

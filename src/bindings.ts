@@ -995,14 +995,6 @@ async resizeWritingToolsOverlay(height: number) : Promise<Result<null, string>> 
     else return { status: "error", error: e  as any };
 }
 },
-async undoWritingToolsFullFieldSelection() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("undo_writing_tools_full_field_selection") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async processDictionaryLookup(text: string) : Promise<Result<string, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("process_dictionary_lookup", { text }) };
@@ -1088,7 +1080,7 @@ reliable_paste?: boolean; typing_tool?: TypingTool; external_script_path?: strin
  * not gated on this — that follows model capability. Migrated from the old
  * `overlay_position` (position `none` → style `None`).
  */
-overlay_style?: OverlayStyle; writing_tools_actions?: WritingToolAction[]; writing_tools_quick_typing_dictionary?: boolean; writing_tools_auto_select_full_field?: boolean; external_api_url?: string; external_api_key?: string; external_api_model?: string; external_api_language?: string; external_api_prompt?: string; external_api_bypass_post_process?: boolean }
+overlay_style?: OverlayStyle; writing_tools_actions?: WritingToolAction[]; writing_tools_quick_typing_dictionary?: boolean; external_api_url?: string; external_api_key?: string; external_api_model?: string; external_api_language?: string; external_api_prompt?: string; external_api_bypass_post_process?: boolean }
 export type AudioDevice = { index: string; name: string; is_default: boolean }
 export type AutoSubmitKey = "enter" | "ctrl_enter" | "cmd_enter"
 export type AvailableAccelerators = { transcribe: string[]; ort: string[]; gpu_devices: GpuDeviceOption[] }

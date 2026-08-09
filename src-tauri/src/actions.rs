@@ -1016,174 +1016,82 @@ impl ShortcutAction for TestAction {
     }
 }
 
-struct WritingToolsAction {
-    allow_auto_select: bool,
-}
+struct WritingToolsAction;
 
 impl ShortcutAction for WritingToolsAction {
     fn start(&self, app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {
-        log::info!(
-            "WritingToolsAction::start called (allow_auto_select: {})",
-            self.allow_auto_select
-        );
+        log::info!("WritingToolsAction::start called");
         let app_handle = app.clone();
-        let allow_auto_select_action = self.allow_auto_select;
 
         tauri::async_runtime::spawn(async move {
             let clipboard = app_handle.clipboard();
             let previous_text = clipboard.read_text().ok();
             let sentinel = "__HANDY_WT_MARKER_9981__";
             let mut captured_text = String::new();
-            let mut is_full_field_capture = false;
-
-            let settings = crate::settings::get_settings(&app_handle);
-            let allow_auto_select =
-                allow_auto_select_action && settings.writing_tools_auto_select_full_field;
 
             // Step 1: Query AX text selection FIRST, before showing the overlay.
-            let ax_result = crate::input::get_selected_text_ax();
-            log::info!("[WritingTools] AX query result: {:?}", ax_result);
+            #[cfg(target_os = "macos")]
+            if let Some(ax_text) = crate::input::get_selected_text_ax() {
+                captured_text = ax_text;
+            }
 
             let mouse_pos = crate::input::get_cursor_position(&app_handle).unwrap_or((400, 300));
             utils::show_writing_tools_overlay_loading(&app_handle, mouse_pos.0, mouse_pos.1);
 
-            match ax_result {
-                crate::input::AxTextResult::Selection(text) => {
-                    captured_text = text;
+            // Step 2: If AX captured text, emit it and focus overlay.
+            if !captured_text.trim().is_empty() {
+                log::info!(
+                    "[WritingTools] AX captured highlighted text: {} chars",
+                    captured_text.len()
+                );
+                let _ = app_handle.emit("writing-tools-text-captured", captured_text.clone());
+                utils::focus_writing_tools_overlay(&app_handle);
+            } else {
+                // Step 3: If AX was empty, try Cmd+C fallback for manually highlighted text in non-AX apps.
+                log::info!("[WritingTools] AX empty - trying Cmd+C fallback on focused app...");
+                let _ = clipboard.write_text(sentinel.to_string());
+                tokio::time::sleep(Duration::from_millis(60)).await;
+
+                if let Some(enigo_state) = app_handle.try_state::<crate::input::EnigoState>() {
+                    if let Ok(mut enigo) = enigo_state.0.lock() {
+                        let _ = crate::input::send_copy_ctrl_c(&mut enigo, 50);
+                    }
+                }
+
+                tokio::time::sleep(Duration::from_millis(60)).await;
+                let clip_read = clipboard.read_text().ok().unwrap_or_default();
+
+                if clip_read != sentinel && !clip_read.trim().is_empty() {
+                    captured_text = clip_read;
                     log::info!(
-                        "[WritingTools] AX captured highlighted text: {} chars",
+                        "[WritingTools] Cmd+C captured highlighted text: {} chars",
                         captured_text.len()
                     );
                     let _ = app_handle.emit("writing-tools-text-captured", captured_text.clone());
-                    utils::focus_writing_tools_overlay(&app_handle);
+                } else {
+                    log::info!("[WritingTools] No highlighted text found.");
+                    let _ = app_handle.emit("writing-tools-text-captured", String::new());
                 }
-                crate::input::AxTextResult::NoSelection => {
-                    // Focused UI element was found, but NO text is highlighted (selection range length is 0).
-                    if allow_auto_select {
-                        log::info!(
-                            "[WritingTools] No text highlighted; auto-select enabled, trying Select All (Cmd+A + Cmd+C)..."
-                        );
-                        let _ = clipboard.write_text(sentinel.to_string());
-                        tokio::time::sleep(Duration::from_millis(40)).await;
-
-                        if let Some(enigo_state) = app_handle.try_state::<crate::input::EnigoState>() {
-                            if let Ok(mut enigo) = enigo_state.0.lock() {
-                                let _ = crate::input::send_select_all_ctrl_a(&mut enigo, 50);
-                            }
-                            tokio::time::sleep(Duration::from_millis(60)).await;
-                            if let Ok(mut enigo) = enigo_state.0.lock() {
-                                let _ = crate::input::send_copy_ctrl_c(&mut enigo, 50);
-                            }
-                        }
-
-                        tokio::time::sleep(Duration::from_millis(60)).await;
-                        let clip_read = clipboard.read_text().ok().unwrap_or_default();
-                        if clip_read != sentinel && !clip_read.trim().is_empty() {
-                            captured_text = clip_read;
-                            is_full_field_capture = true;
-                            log::info!(
-                                "[WritingTools] Select All captured full field: {} chars",
-                                captured_text.len()
-                            );
-                            let _ = app_handle.emit("writing-tools-text-captured", captured_text.clone());
-                        } else {
-                            let _ = app_handle.emit("writing-tools-text-captured", String::new());
-                        }
-                    } else {
-                        log::info!(
-                            "[WritingTools] No text highlighted; auto-select full field skipped (action_allows: {}, setting_enabled: {}).",
-                            allow_auto_select_action,
-                            settings.writing_tools_auto_select_full_field
-                        );
-                        let _ = app_handle.emit("writing-tools-text-captured", String::new());
-                    }
-                    utils::focus_writing_tools_overlay(&app_handle);
-                }
-                crate::input::AxTextResult::NotSupported => {
-                    // Non-AX application or AX failed: fallback to Cmd+C
-                    log::info!("[WritingTools] AX not supported - trying Cmd+C fallback on focused app...");
-                    let _ = clipboard.write_text(sentinel.to_string());
-                    tokio::time::sleep(Duration::from_millis(60)).await;
-
-                    if let Some(enigo_state) = app_handle.try_state::<crate::input::EnigoState>() {
-                        if let Ok(mut enigo) = enigo_state.0.lock() {
-                            let _ = crate::input::send_copy_ctrl_c(&mut enigo, 50);
-                        }
-                    }
-
-                    tokio::time::sleep(Duration::from_millis(60)).await;
-                    let clip_read = clipboard.read_text().ok().unwrap_or_default();
-
-                    if clip_read != sentinel && !clip_read.trim().is_empty() {
-                        captured_text = clip_read;
-                        log::info!(
-                            "[WritingTools] Cmd+C captured highlighted text: {} chars",
-                            captured_text.len()
-                        );
-                        let _ = app_handle.emit("writing-tools-text-captured", captured_text.clone());
-                    } else if allow_auto_select {
-                        log::info!(
-                            "[WritingTools] Cmd+C empty; auto-select enabled, trying Select All (Cmd+A + Cmd+C)..."
-                        );
-                        let _ = clipboard.write_text(sentinel.to_string());
-                        tokio::time::sleep(Duration::from_millis(40)).await;
-
-                        if let Some(enigo_state) = app_handle.try_state::<crate::input::EnigoState>() {
-                            if let Ok(mut enigo) = enigo_state.0.lock() {
-                                let _ = crate::input::send_select_all_ctrl_a(&mut enigo, 50);
-                            }
-                            tokio::time::sleep(Duration::from_millis(60)).await;
-                            if let Ok(mut enigo) = enigo_state.0.lock() {
-                                let _ = crate::input::send_copy_ctrl_c(&mut enigo, 50);
-                            }
-                        }
-
-                        tokio::time::sleep(Duration::from_millis(60)).await;
-                        let clip_read = clipboard.read_text().ok().unwrap_or_default();
-                        if clip_read != sentinel && !clip_read.trim().is_empty() {
-                            captured_text = clip_read;
-                            is_full_field_capture = true;
-                            log::info!(
-                                "[WritingTools] Select All captured full field: {} chars",
-                                captured_text.len()
-                            );
-                            let _ = app_handle.emit("writing-tools-text-captured", captured_text.clone());
-                        } else {
-                            let _ = app_handle.emit("writing-tools-text-captured", String::new());
-                        }
-                    } else {
-                        log::info!(
-                            "[WritingTools] Nothing captured; auto-select full field skipped."
-                        );
-                        let _ = app_handle.emit("writing-tools-text-captured", String::new());
-                    }
-                    utils::focus_writing_tools_overlay(&app_handle);
-                }
+                utils::focus_writing_tools_overlay(&app_handle);
             }
 
-            // Step 6: Store final captured text and full-field flag in state
+            // Step 4: Store final captured text in state
             if let Some(state) =
                 app_handle.try_state::<crate::commands::writing_tools::WritingToolsState>()
             {
                 if let Ok(mut text_guard) = state.text.lock() {
                     *text_guard = captured_text.clone();
                 }
-                if let Ok(mut ff_guard) = state.is_full_field.lock() {
-                    *ff_guard = is_full_field_capture;
-                }
             }
 
-            // Step 7: Restore previous clipboard if no full-field capture was done
-            if captured_text.trim().is_empty() || !is_full_field_capture {
-                if let Some(ref old) = previous_text {
-                    let _ = clipboard.write_text(old.clone());
-                }
+            // Step 5: Restore previous clipboard
+            if let Some(ref old) = previous_text {
+                let _ = clipboard.write_text(old.clone());
             }
 
             log::info!(
-                "[WritingTools] Capture complete: {} chars (full_field: {})",
-                captured_text.len(),
-                is_full_field_capture
+                "[WritingTools] Capture complete: {} chars",
+                captured_text.len()
             );
         });
     }
@@ -1467,15 +1375,7 @@ pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::ne
     );
     map.insert(
         "writing_tools".to_string(),
-        Arc::new(WritingToolsAction {
-            allow_auto_select: true,
-        }) as Arc<dyn ShortcutAction>,
-    );
-    map.insert(
-        "writing_tools_no_auto_select".to_string(),
-        Arc::new(WritingToolsAction {
-            allow_auto_select: false,
-        }) as Arc<dyn ShortcutAction>,
+        Arc::new(WritingToolsAction) as Arc<dyn ShortcutAction>,
     );
     map.insert(
         "test".to_string(),

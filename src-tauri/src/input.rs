@@ -22,19 +22,10 @@ pub fn get_cursor_position(app_handle: &AppHandle) -> Option<(i32, i32)> {
     enigo.location().ok()
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub enum AxTextResult {
-    /// Active text selection found with length > 0
-    Selection(String),
-    /// Focused UI element found, but no text is highlighted (selection range length == 0)
-    NoSelection,
-    /// Accessibility element not found or range attributes not supported
-    NotSupported,
-}
-
 /// Reads the currently selected text using macOS System-Wide Accessibility APIs (AXUIElement).
+/// Returns None if accessibility fails or no text is highlighted.
 #[cfg(target_os = "macos")]
-pub fn get_selected_text_ax() -> AxTextResult {
+pub fn get_selected_text_ax() -> Option<String> {
     use core_foundation::base::{CFRelease, CFTypeRef, TCFType};
     use core_foundation::string::{CFString, CFStringRef};
     use std::ffi::c_void;
@@ -73,7 +64,7 @@ pub fn get_selected_text_ax() -> AxTextResult {
         let system_wide = AXUIElementCreateSystemWide();
         if system_wide.is_null() {
             log::warn!("[AX] AXUIElementCreateSystemWide returned null");
-            return AxTextResult::NotSupported;
+            return None;
         }
 
         let focused_attr = CFString::new("AXFocusedUIElement");
@@ -87,7 +78,7 @@ pub fn get_selected_text_ax() -> AxTextResult {
         if err != 0 || focused_element_ref.is_null() {
             log::warn!("[AX] Failed to get AXFocusedUIElement: err = {}", err);
             CFRelease(system_wide as CFTypeRef);
-            return AxTextResult::NotSupported;
+            return None;
         }
 
         let focused_element = focused_element_ref as AXUIElementRef;
@@ -107,13 +98,12 @@ pub fn get_selected_text_ax() -> AxTextResult {
             if AXValueGetType(ax_val) == kAXValueTypeCFRange {
                 let mut range = CFRange { location: 0, length: 0 };
                 if AXValueGetValue(ax_val, kAXValueTypeCFRange, &mut range as *mut _ as *mut c_void) {
-                    log::info!("[AX] AXSelectedTextRange: loc={}, len={}", range.location, range.length);
                     CFRelease(range_ref);
                     if range.length == 0 {
                         log::info!("[AX] AXSelectedTextRange length is 0 (no text highlighted)");
                         CFRelease(focused_element as CFTypeRef);
                         CFRelease(system_wide as CFTypeRef);
-                        return AxTextResult::NoSelection;
+                        return None;
                     }
                 } else {
                     CFRelease(range_ref);
@@ -131,18 +121,12 @@ pub fn get_selected_text_ax() -> AxTextResult {
             &mut selected_text_ref,
         );
 
-        log::info!(
-            "[AX] AXSelectedText query finished: err = {}, is_null = {}",
-            err,
-            selected_text_ref.is_null()
-        );
-
         CFRelease(focused_element as CFTypeRef);
         CFRelease(system_wide as CFTypeRef);
 
         if err != 0 || selected_text_ref.is_null() {
             log::warn!("[AX] AXSelectedText is null or err = {}", err);
-            return AxTextResult::NoSelection;
+            return None;
         }
 
         let cf_str = CFString::wrap_under_get_rule(selected_text_ref as CFStringRef);
@@ -151,20 +135,20 @@ pub fn get_selected_text_ax() -> AxTextResult {
 
         if result.trim().is_empty() {
             log::info!("[AX] Selected text string was empty");
-            AxTextResult::NoSelection
+            None
         } else {
             log::info!(
                 "[AX] Captured selected text via macOS Accessibility API: {} chars",
                 result.len()
             );
-            AxTextResult::Selection(result)
+            Some(result)
         }
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn get_selected_text_ax() -> AxTextResult {
-    AxTextResult::NotSupported
+pub fn get_selected_text_ax() -> Option<String> {
+    None
 }
 
 /// Sends a Ctrl+V or Cmd+V paste command using platform-specific virtual key codes.
@@ -286,73 +270,7 @@ pub fn send_copy_ctrl_c(enigo: &mut Enigo, hold_ms: u64) -> Result<(), String> {
     Ok(())
 }
 
-/// Sends a Ctrl+A or Cmd+A select all command using platform-specific virtual key codes.
-pub fn send_select_all_ctrl_a(enigo: &mut Enigo, hold_ms: u64) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        let _ = enigo.key(Key::Alt, enigo::Direction::Release);
-        let _ = enigo.key(Key::Control, enigo::Direction::Release);
-        let _ = enigo.key(Key::Shift, enigo::Direction::Release);
 
-        enigo
-            .key(Key::Meta, enigo::Direction::Press)
-            .map_err(|e| format!("Failed to press Meta key: {}", e))?;
-        enigo
-            .key(Key::Other(0), enigo::Direction::Click) // 0 = kVK_ANSI_A
-            .map_err(|e| format!("Failed to click A key: {}", e))?;
-
-        std::thread::sleep(std::time::Duration::from_millis(hold_ms));
-
-        enigo
-            .key(Key::Meta, enigo::Direction::Release)
-            .map_err(|e| format!("Failed to release Meta key: {}", e))?;
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        let _ = enigo.key(Key::Alt, enigo::Direction::Release);
-        let _ = enigo.key(Key::Shift, enigo::Direction::Release);
-
-        enigo
-            .key(Key::Control, enigo::Direction::Press)
-            .map_err(|e| format!("Failed to press Control key: {}", e))?;
-        enigo
-            .key(Key::Other(0x41), enigo::Direction::Click) // 0x41 = VK_A
-            .map_err(|e| format!("Failed to click A key: {}", e))?;
-
-        std::thread::sleep(std::time::Duration::from_millis(hold_ms));
-
-        enigo
-            .key(Key::Control, enigo::Direction::Release)
-            .map_err(|e| format!("Failed to release Control key: {}", e))?;
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        enigo
-            .key(Key::Control, enigo::Direction::Press)
-            .map_err(|e| format!("Failed to press Control key: {}", e))?;
-        enigo
-            .key(Key::Unicode('a'), enigo::Direction::Click)
-            .map_err(|e| format!("Failed to click A key: {}", e))?;
-
-        std::thread::sleep(std::time::Duration::from_millis(hold_ms));
-
-        enigo
-            .key(Key::Control, enigo::Direction::Release)
-            .map_err(|e| format!("Failed to release Control key: {}", e))?;
-    }
-
-    Ok(())
-}
-
-/// Sends a Right Arrow keypress to collapse/un-highlight active text selection in an external application.
-pub fn send_unselect_right_arrow(enigo: &mut Enigo) -> Result<(), String> {
-    enigo
-        .key(Key::RightArrow, enigo::Direction::Click)
-        .map_err(|e| format!("Failed to click Right Arrow key: {}", e))?;
-    Ok(())
-}
 
 /// Sends a Ctrl+Shift+V paste command.
 /// This is commonly used in terminal applications on Linux to paste without formatting.

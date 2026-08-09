@@ -490,8 +490,6 @@ pub struct AppSettings {
     pub writing_tools_actions: Vec<WritingToolAction>,
     #[serde(default = "default_writing_tools_quick_typing_dictionary")]
     pub writing_tools_quick_typing_dictionary: bool,
-    #[serde(default = "default_writing_tools_auto_select_full_field")]
-    pub writing_tools_auto_select_full_field: bool,
     #[serde(default = "default_external_api_url")]
     pub external_api_url: String,
     #[serde(default = "default_external_api_key")]
@@ -532,10 +530,6 @@ fn default_external_api_prompt() -> String {
 }
 
 fn default_external_api_bypass_post_process() -> bool {
-    true
-}
-
-fn default_writing_tools_auto_select_full_field() -> bool {
     true
 }
 
@@ -1060,26 +1054,7 @@ pub fn get_default_settings() -> AppSettings {
         },
     );
 
-    #[cfg(target_os = "windows")]
-    let default_writing_tools_no_auto_select_shortcut = "ctrl+shift+alt+w";
-    #[cfg(target_os = "macos")]
-    let default_writing_tools_no_auto_select_shortcut = "option+shift+w";
-    #[cfg(target_os = "linux")]
-    let default_writing_tools_no_auto_select_shortcut = "ctrl+shift+alt+w";
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    let default_writing_tools_no_auto_select_shortcut = "option+shift+w";
 
-    bindings.insert(
-        "writing_tools_no_auto_select".to_string(),
-        ShortcutBinding {
-            id: "writing_tools_no_auto_select".to_string(),
-            name: "Writing Tools (No Auto-Select)".to_string(),
-            description: "Shows Writing Tools without auto-selecting the full text field."
-                .to_string(),
-            default_binding: default_writing_tools_no_auto_select_shortcut.to_string(),
-            current_binding: default_writing_tools_no_auto_select_shortcut.to_string(),
-        },
-    );
 
     #[cfg(target_os = "windows")]
     let default_external_api_shortcut = "ctrl+alt+space";
@@ -1166,7 +1141,6 @@ pub fn get_default_settings() -> AppSettings {
         overlay_style: default_overlay_style(),
         writing_tools_actions: default_writing_tools_actions(),
         writing_tools_quick_typing_dictionary: default_writing_tools_quick_typing_dictionary(),
-        writing_tools_auto_select_full_field: default_writing_tools_auto_select_full_field(),
         external_api_url: default_external_api_url(),
         external_api_key: default_external_api_key(),
         external_api_model: default_external_api_model(),

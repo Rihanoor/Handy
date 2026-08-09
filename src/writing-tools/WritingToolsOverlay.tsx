@@ -396,7 +396,6 @@ export const WritingToolsOverlay: React.FC = () => {
           setMode("quick_type");
           setQuickText(e.key === "Backspace" ? "" : e.key);
           void commands.resizeWritingToolsOverlay(64);
-          void commands.undoWritingToolsFullFieldSelection();
         }
       } else if (mode === "result" && !isInputFocused) {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey || !e.shiftKey)) {

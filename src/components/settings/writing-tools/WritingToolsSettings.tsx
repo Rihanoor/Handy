@@ -118,16 +118,7 @@ export const WritingToolsSettings: React.FC = () => {
     settings?.writing_tools_actions ||
     getSetting("writing_tools_actions") ||
     [];
-  const autoSelectFullField =
-    getSetting("writing_tools_auto_select_full_field") ?? true;
 
-  const handleToggleAutoSelectFullField = async (enabled: boolean) => {
-    try {
-      await updateSetting("writing_tools_auto_select_full_field", enabled);
-    } catch (err) {
-      console.error("Failed to update auto-select setting:", err);
-    }
-  };
 
   const handleToggle = async (actionId: string, enabled: boolean) => {
     const updated = actions.map((a) =>
@@ -393,44 +384,9 @@ export const WritingToolsSettings: React.FC = () => {
 
         {activeTab === "settings" && (
           <div className="space-y-4">
-            {/* Auto-select Toggle */}
-            <div className="p-4 rounded-xl border border-mid-gray/20 bg-mid-gray/5 flex items-center justify-between">
-              <div>
-                <h4 className="text-sm font-semibold text-text-primary">
-                  {t(
-                    "settings.writingTools.autoSelectTitle",
-                    "Auto-select Text Field Content",
-                  )}
-                </h4>
-                <p className="text-xs text-text-secondary mt-0.5">
-                  {t(
-                    "settings.writingTools.autoSelectDesc",
-                    "When no text is highlighted, automatically select all text in the focused text field.",
-                  )}
-                </p>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer shrink-0 ml-4">
-                <input
-                  type="checkbox"
-                  className="sr-only peer"
-                  checked={autoSelectFullField}
-                  onChange={(e) =>
-                    handleToggleAutoSelectFullField(e.target.checked)
-                  }
-                />
-                <div className="w-9 h-5 bg-mid-gray/30 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-logo-primary"></div>
-              </label>
-            </div>
-
             {/* Shortcuts Section */}
             <div className="space-y-3 pt-2">
               <ShortcutInput shortcutId="writing_tools" grouped={true} />
-              {autoSelectFullField && (
-                <ShortcutInput
-                  shortcutId="writing_tools_no_auto_select"
-                  grouped={true}
-                />
-              )}
             </div>
           </div>
         )}
