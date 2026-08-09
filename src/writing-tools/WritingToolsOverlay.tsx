@@ -18,6 +18,7 @@ import {
   CheckCheck,
   Send,
   BookOpen,
+  Languages,
 } from "lucide-react";
 import { commands, WritingToolAction } from "@/bindings";
 import ReactMarkdown from "react-markdown";
@@ -32,6 +33,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   sparkles: Sparkles,
   pencil: Pencil,
   book: BookOpen,
+  languages: Languages,
 };
 
 interface ShowPayload {
@@ -480,15 +482,44 @@ export const WritingToolsOverlay: React.FC = () => {
                   </div>
                 ) : (
                   actions.map((action, idx) => {
-                    const Icon = ICON_MAP[action.icon] || Sparkles;
                     const isSelected = idx === selectedIndex;
+                    const isFullWidth =
+                      action.id === "meaning_translate" ||
+                      (idx === actions.length - 1 && actions.length % 2 !== 0);
+
+                    let displayName = action.name;
+                    let DisplayIcon = ICON_MAP[action.icon] || Sparkles;
+
+                    if (action.id === "meaning_translate") {
+                      const trimmed = inputText.trim();
+                      const wordCount = trimmed
+                        ? trimmed.split(/\s+/).filter(Boolean).length
+                        : 0;
+                      if (wordCount === 1) {
+                        displayName = "Meaning & Example";
+                        DisplayIcon = ICON_MAP["book"] || BookOpen;
+                      } else if (wordCount > 1) {
+                        displayName = "Translate";
+                        DisplayIcon = ICON_MAP["languages"] || Languages;
+                      } else {
+                        displayName = "Meaning / Translate";
+                        DisplayIcon = ICON_MAP["book"] || BookOpen;
+                      }
+                    }
 
                     return (
                       <div
                         key={action.id}
-                        onClick={() => handleActionSelect(action)}
+                        onClick={() =>
+                          handleActionSelect({
+                            ...action,
+                            name: displayName,
+                          })
+                        }
                         onMouseEnter={() => setSelectedIndex(idx)}
                         className={`group flex items-center gap-2.5 px-3 py-2.5 rounded-2xl cursor-pointer transition-all duration-150 border text-xs ${
+                          isFullWidth ? "col-span-2 justify-center" : ""
+                        } ${
                           isSelected
                             ? "bg-[#FFF0F5] border-[#F472B6] text-neutral-900 shadow-sm ring-1 ring-[#F472B6]/30"
                             : "bg-white border-neutral-200/80 text-neutral-800 hover:bg-neutral-50/80 hover:border-neutral-300"
@@ -501,10 +532,10 @@ export const WritingToolsOverlay: React.FC = () => {
                               : "bg-neutral-100/90 text-neutral-600 group-hover:bg-neutral-200/80 group-hover:text-neutral-800"
                           }`}
                         >
-                          <Icon className="w-3.5 h-3.5" />
+                          <DisplayIcon className="w-3.5 h-3.5" />
                         </div>
                         <span className="font-medium text-neutral-800 truncate">
-                          {action.name}
+                          {displayName}
                         </span>
                       </div>
                     );

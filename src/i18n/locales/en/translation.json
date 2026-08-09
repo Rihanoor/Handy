@@ -184,6 +184,10 @@
           "writing_tools": {
             "name": "Writing Tools Shortcut",
             "description": "The keyboard shortcut to show Writing Tools options for selected text."
+          },
+          "writing_tools_no_auto_select": {
+            "name": "Writing Tools (No Auto-Select)",
+            "description": "Shows Writing Tools without auto-selecting the full text field."
           }
         },
         "errors": {

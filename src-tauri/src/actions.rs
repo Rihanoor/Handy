@@ -947,7 +947,7 @@ impl ShortcutAction for TestAction {
 
     fn stop(&self, app: &AppHandle, binding_id: &str, shortcut_str: &str) {
         log::info!(
-            "Shortcut ID '{}': Stopped - {} (App: {})", // Changed "Released" to "Stopped" for consistency
+            "Shortcut ID '{}': Stopped - {} (App: {})",
             binding_id,
             shortcut_str,
             app.package_info().name
@@ -955,12 +955,15 @@ impl ShortcutAction for TestAction {
     }
 }
 
-struct WritingToolsAction;
+struct WritingToolsAction {
+    allow_auto_select: bool,
+}
 
 impl ShortcutAction for WritingToolsAction {
     fn start(&self, app: &AppHandle, _binding_id: &str, _shortcut_str: &str) {
-        log::info!("WritingToolsAction::start called");
+        log::info!("WritingToolsAction::start called (allow_auto_select: {})", self.allow_auto_select);
         let app_handle = app.clone();
+        let allow_auto_select_action = self.allow_auto_select;
 
         tauri::async_runtime::spawn(async move {
             let clipboard = app_handle.clipboard();
@@ -1015,32 +1018,42 @@ impl ShortcutAction for WritingToolsAction {
                 }
             }
 
-            // Step 5: If still empty (no text was selected), fall back to Select All + Copy.
+            // Step 5: If still empty (no text was selected), fall back to Select All + Copy if enabled in settings and shortcut.
             // The original app is still focused, so Cmd+A selects all text in the field.
             if captured_text.trim().is_empty() {
-                log::info!("[WritingTools] Nothing selected; trying Select All (Cmd+A + Cmd+C)...");
-                let _ = clipboard.write_text(sentinel.to_string());
-                tokio::time::sleep(Duration::from_millis(40)).await;
+                let settings = crate::settings::get_settings(&app_handle);
+                let allow_auto_select = allow_auto_select_action && settings.writing_tools_auto_select_full_field;
 
-                if let Some(enigo_state) = app_handle.try_state::<crate::input::EnigoState>() {
-                    if let Ok(mut enigo) = enigo_state.0.lock() {
-                        let _ = crate::input::send_select_all_ctrl_a(&mut enigo, 50);
+                if allow_auto_select {
+                    log::info!("[WritingTools] Nothing selected; auto-select enabled, trying Select All (Cmd+A + Cmd+C)...");
+                    let _ = clipboard.write_text(sentinel.to_string());
+                    tokio::time::sleep(Duration::from_millis(40)).await;
+
+                    if let Some(enigo_state) = app_handle.try_state::<crate::input::EnigoState>() {
+                        if let Ok(mut enigo) = enigo_state.0.lock() {
+                            let _ = crate::input::send_select_all_ctrl_a(&mut enigo, 50);
+                        }
+                        tokio::time::sleep(Duration::from_millis(60)).await;
+                        if let Ok(mut enigo) = enigo_state.0.lock() {
+                            let _ = crate::input::send_copy_ctrl_c(&mut enigo, 50);
+                        }
                     }
+
                     tokio::time::sleep(Duration::from_millis(60)).await;
-                    if let Ok(mut enigo) = enigo_state.0.lock() {
-                        let _ = crate::input::send_copy_ctrl_c(&mut enigo, 50);
+                    let clip_read = clipboard.read_text().ok().unwrap_or_default();
+                    if clip_read != sentinel && !clip_read.trim().is_empty() {
+                        captured_text = clip_read;
+                        is_full_field_capture = true;
+                        log::info!("[WritingTools] Select All captured full field: {} chars", captured_text.len());
+                        let _ = app_handle.emit("writing-tools-text-captured", captured_text.clone());
+                    } else {
+                        let _ = app_handle.emit("writing-tools-text-captured", String::new());
                     }
+                } else {
+                    log::info!("[WritingTools] Nothing selected; auto-select full field skipped (action_allows: {}, setting_enabled: {}).", allow_auto_select_action, settings.writing_tools_auto_select_full_field);
+                    let _ = app_handle.emit("writing-tools-text-captured", String::new());
                 }
-
-                tokio::time::sleep(Duration::from_millis(60)).await;
-                let clip_read = clipboard.read_text().ok().unwrap_or_default();
-                if clip_read != sentinel && !clip_read.trim().is_empty() {
-                    captured_text = clip_read;
-                    is_full_field_capture = true;
-                    log::info!("[WritingTools] Select All captured full field: {} chars", captured_text.len());
-                    let _ = app_handle.emit("writing-tools-text-captured", captured_text.clone());
-                }
-                // Focus the overlay regardless — either we have text or the field was empty.
+                // Focus the overlay regardless — either we have text, field was empty, or auto-select disabled.
                 utils::focus_writing_tools_overlay(&app_handle);
             }
 
@@ -1087,7 +1100,11 @@ pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::ne
     );
     map.insert(
         "writing_tools".to_string(),
-        Arc::new(WritingToolsAction) as Arc<dyn ShortcutAction>,
+        Arc::new(WritingToolsAction { allow_auto_select: true }) as Arc<dyn ShortcutAction>,
+    );
+    map.insert(
+        "writing_tools_no_auto_select".to_string(),
+        Arc::new(WritingToolsAction { allow_auto_select: false }) as Arc<dyn ShortcutAction>,
     );
     map.insert(
         "test".to_string(),

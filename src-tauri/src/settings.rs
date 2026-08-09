@@ -491,6 +491,12 @@ pub struct AppSettings {
     pub writing_tools_actions: Vec<WritingToolAction>,
     #[serde(default = "default_writing_tools_quick_typing_dictionary")]
     pub writing_tools_quick_typing_dictionary: bool,
+    #[serde(default = "default_writing_tools_auto_select_full_field")]
+    pub writing_tools_auto_select_full_field: bool,
+}
+
+fn default_writing_tools_auto_select_full_field() -> bool {
+    true
 }
 
 fn default_writing_tools_quick_typing_dictionary() -> bool {
@@ -805,6 +811,15 @@ pub fn default_writing_tools_actions() -> Vec<WritingToolAction> {
             is_default: true,
             icon: "list-check".to_string(),
         },
+        WritingToolAction {
+            id: "meaning_translate".to_string(),
+            name: "Meaning & Translate".to_string(),
+            description: "Meaning & example for word, free translation for text".to_string(),
+            prompt: "You are an expert English-Bangla (Bengali) dictionary and language assistant.\n\nAnalyze the selected text:\n\n1. IF THE INPUT IS A SINGLE WORD (or short 2-word phrase):\n   - If English word: Provide the concise Bangla (Bengali script) meaning with phonetic English pronunciation, and a clear example sentence in English.\n     Format:\n     ### **Meaning**: [Bangla meaning in Bengali script] ([Phonetic English])\n     **Example**: [Example sentence in English]\n   - If Bengali word (Bengali script or Banglish/Romanized): Provide the concise English meaning, the correct Bengali word in Bengali script, and an example sentence in English.\n     Format:\n     ### **Meaning**: [English meaning]\n     **Correct Bangla**: [Corrected Bangla word] ([Phonetic English])\n     **Example**: [Example sentence in English]\n\n2. IF THE INPUT IS A SENTENCE, MULTIPLE SENTENCES, OR PARAGRAPH:\n   - Provide a natural, contextually accurate free translation (English -> Bangla or Bangla -> English).\n     Format:\n     ### **Translation**:\n     [Translated text]\n\nRules:\n- Output ONLY the formatted result without explanations or preamble.\n- Do NOT use em dashes under any circumstances.\n\n${custom_words}".to_string(),
+            enabled: true,
+            is_default: true,
+            icon: "meaning_translate".to_string(),
+        },
     ]
 }
 fn default_transcribe_gpu_device() -> i32 {
@@ -998,6 +1013,26 @@ pub fn get_default_settings() -> AppSettings {
         },
     );
 
+    #[cfg(target_os = "windows")]
+    let default_writing_tools_no_auto_select_shortcut = "ctrl+shift+alt+w";
+    #[cfg(target_os = "macos")]
+    let default_writing_tools_no_auto_select_shortcut = "option+shift+w";
+    #[cfg(target_os = "linux")]
+    let default_writing_tools_no_auto_select_shortcut = "ctrl+shift+alt+w";
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    let default_writing_tools_no_auto_select_shortcut = "option+shift+w";
+
+    bindings.insert(
+        "writing_tools_no_auto_select".to_string(),
+        ShortcutBinding {
+            id: "writing_tools_no_auto_select".to_string(),
+            name: "Writing Tools (No Auto-Select)".to_string(),
+            description: "Shows Writing Tools without auto-selecting the full text field.".to_string(),
+            default_binding: default_writing_tools_no_auto_select_shortcut.to_string(),
+            current_binding: default_writing_tools_no_auto_select_shortcut.to_string(),
+        },
+    );
+
     AppSettings {
         settings_schema_version: default_settings_schema_version(),
         bindings,
@@ -1061,6 +1096,7 @@ pub fn get_default_settings() -> AppSettings {
         overlay_style: default_overlay_style(),
         writing_tools_actions: default_writing_tools_actions(),
         writing_tools_quick_typing_dictionary: default_writing_tools_quick_typing_dictionary(),
+        writing_tools_auto_select_full_field: default_writing_tools_auto_select_full_field(),
     }
 }
 
