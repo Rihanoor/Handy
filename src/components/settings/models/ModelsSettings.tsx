@@ -303,15 +303,18 @@ export const ModelsSettings: React.FC = () => {
                     onClick={() => rescanLocalModels()}
                     disabled={isRescanning}
                     className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-text/70 hover:text-text hover:bg-mid-gray/15 active:bg-mid-gray/25 rounded-md transition-colors disabled:opacity-50 border border-mid-gray/30"
-                    title={t("settings.models.rescanTooltip")}
+                    title={t(
+                      "settings.models.rescanTooltip",
+                      "Rescan for models added to the models folder or Hugging Face cache outside Handy",
+                    )}
                   >
                     <RefreshCw
                       className={`w-3.5 h-3.5 ${isRescanning ? "animate-spin" : ""}`}
                     />
                     <span>
                       {isRescanning
-                        ? t("settings.models.rescanning")
-                        : t("settings.models.rescanButton")}
+                        ? t("settings.models.rescanning", "Rescanning...")
+                        : t("settings.models.rescanButton", "Rescan")}
                     </span>
                   </button>
 
@@ -333,7 +336,7 @@ export const ModelsSettings: React.FC = () => {
                     </button>
 
                     {languageDropdownOpen && (
-                      <div className="absolute right-0 mt-1 w-64 bg-card-bg border border-mid-gray/30 rounded-lg shadow-lg z-50 py-1 text-xs">
+                      <div className="absolute right-0 mt-1 w-64 bg-background border border-mid-gray/30 rounded-lg shadow-lg z-50 py-1 text-xs">
                         <div className="px-2 py-1.5 border-b border-mid-gray/20">
                           <div className="relative">
                             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text/40" />
@@ -346,6 +349,7 @@ export const ModelsSettings: React.FC = () => {
                               }
                               placeholder={t(
                                 "settings.models.filters.searchLanguagePlaceholder",
+                                "Search languages...",
                               )}
                               className="w-full pl-8 pr-2 py-1 bg-mid-gray/10 border border-mid-gray/30 rounded text-xs focus:outline-none focus:border-logo-primary"
                             />

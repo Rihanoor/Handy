@@ -518,12 +518,17 @@ fn default_external_api_model() -> String {
     "whisper-large-v3".to_string()
 }
 
+const LEGACY_GPT_TRANSCRIBE_LANGUAGE: &str = "bn";
+const LEGACY_GPT_TRANSCRIBE_PROMPT: &str = "Bengali and English audio transcription only.";
+const DEFAULT_GPT_TRANSCRIBE_LANGUAGE: &str = "bn,en";
+const DEFAULT_GPT_TRANSCRIBE_PROMPT: &str = "এটি বাংলা ও ইংরেজি মিশ্র technical dictation। বাংলা শব্দ বাংলা হরফে লিখুন এবং উচ্চারিত English product names ও technical terms তাদের standard Latin spelling এবং capitalization-এ রাখুন।";
+
 fn default_external_api_language() -> String {
-    "bn,en".to_string()
+    DEFAULT_GPT_TRANSCRIBE_LANGUAGE.to_string()
 }
 
 fn default_external_api_prompt() -> String {
-    "এটি বাংলা ও ইংরেজি মিশ্র technical dictation। বাংলা শব্দ বাংলা হরফে লিখুন এবং উচ্চারিত English product names ও technical terms তাদের standard Latin spelling এবং capitalization-এ রাখুন।".to_string()
+    DEFAULT_GPT_TRANSCRIBE_PROMPT.to_string()
 }
 
 fn default_external_api_bypass_post_process() -> bool {
@@ -1358,6 +1363,21 @@ fn apply_settings_migrations(
         updated = true;
     }
 
+    // The original GPT Transcribe UI persisted these defaults, so changing
+    // serde defaults alone does not update existing installs. Migrate only the
+    // exact legacy combination to preserve user-edited values.
+    let uses_legacy_gpt_transcribe_defaults = settings
+        .external_api_model
+        .trim()
+        .eq_ignore_ascii_case("gpt-transcribe")
+        && settings.external_api_language.trim() == LEGACY_GPT_TRANSCRIBE_LANGUAGE
+        && settings.external_api_prompt.trim() == LEGACY_GPT_TRANSCRIBE_PROMPT;
+    if uses_legacy_gpt_transcribe_defaults {
+        settings.external_api_language = default_external_api_language();
+        settings.external_api_prompt = default_external_api_prompt();
+        updated = true;
+    }
+
     updated
 }
 
@@ -1732,6 +1752,41 @@ mod tests {
             TranscribeAcceleratorSetting::Gpu
         );
         assert_eq!(settings.transcribe_gpu_device, 2);
+    }
+
+    #[test]
+    fn legacy_gpt_transcribe_defaults_migrate_to_bilingual_ui_values() {
+        let mut stored = default_settings_json();
+        stored["external_api_model"] = serde_json::json!("gpt-transcribe");
+        stored["external_api_language"] = serde_json::json!(LEGACY_GPT_TRANSCRIBE_LANGUAGE);
+        stored["external_api_prompt"] = serde_json::json!(LEGACY_GPT_TRANSCRIBE_PROMPT);
+        let mut settings: AppSettings = serde_json::from_value(stored.clone()).unwrap();
+
+        assert!(apply_settings_migrations(&mut settings, &stored));
+        assert_eq!(
+            settings.external_api_language,
+            DEFAULT_GPT_TRANSCRIBE_LANGUAGE
+        );
+        assert_eq!(settings.external_api_prompt, DEFAULT_GPT_TRANSCRIBE_PROMPT);
+    }
+
+    #[test]
+    fn gpt_transcribe_migration_preserves_custom_prompt() {
+        let mut stored = default_settings_json();
+        stored["external_api_model"] = serde_json::json!("gpt-transcribe");
+        stored["external_api_language"] = serde_json::json!(LEGACY_GPT_TRANSCRIBE_LANGUAGE);
+        stored["external_api_prompt"] = serde_json::json!("My custom transcription prompt");
+        let mut settings: AppSettings = serde_json::from_value(stored.clone()).unwrap();
+
+        assert!(!apply_settings_migrations(&mut settings, &stored));
+        assert_eq!(
+            settings.external_api_language,
+            LEGACY_GPT_TRANSCRIBE_LANGUAGE
+        );
+        assert_eq!(
+            settings.external_api_prompt,
+            "My custom transcription prompt"
+        );
     }
 
     #[test]
