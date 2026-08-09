@@ -664,80 +664,87 @@ pub struct WritingToolsShowEvent {
     pub y: i32,
 }
 
-/// Displays the writing tools overlay window positioned near (mouse_x, mouse_y)
-pub fn show_writing_tools_overlay(app_handle: &AppHandle, selected_text: String, mouse_x: i32, mouse_y: i32) {
-    if let Some(state) = app_handle.try_state::<crate::commands::writing_tools::WritingToolsState>() {
-        if let Ok(mut text_guard) = state.text.lock() {
-            *text_guard = selected_text.clone();
-        }
-    }
-
+/// Shows the writing tools overlay immediately with empty text (loading state).
+/// Call this on shortcut press for instant UI feedback, then emit
+/// "writing-tools-text-captured" once text capture completes.
+pub fn show_writing_tools_overlay_loading(app_handle: &AppHandle, mouse_x: i32, mouse_y: i32) {
     let handle = app_handle.clone();
     let _ = app_handle.run_on_main_thread(move || {
-        let Some(window) = handle.get_webview_window("writing_tools_overlay") else {
-            create_writing_tools_overlay(&handle);
-            if let Some(w) = handle.get_webview_window("writing_tools_overlay") {
-                show_writing_tools_overlay_on_main(&handle, &w, selected_text, mouse_x, mouse_y);
+        let window = match handle.get_webview_window("writing_tools_overlay") {
+            Some(w) => w,
+            None => {
+                create_writing_tools_overlay(&handle);
+                match handle.get_webview_window("writing_tools_overlay") {
+                    Some(w) => w,
+                    None => return,
+                }
             }
-            return;
         };
-        show_writing_tools_overlay_on_main(&handle, &window, selected_text, mouse_x, mouse_y);
+
+        if let Ok(mut pos) = LAST_WRITING_TOOLS_MOUSE_POS.lock() {
+            *pos = (mouse_x, mouse_y);
+        }
+
+        let settings = crate::settings::get_settings(&handle);
+        let enabled_count = settings
+            .writing_tools_actions
+            .iter()
+            .filter(|a| a.enabled)
+            .count();
+
+        let num_rows = ((enabled_count.max(1) as f64) / 2.0).ceil();
+        let grid_height = (num_rows * 56.0) - 8.0;
+        // No snippet height since text is not ready yet
+        let calculated_height = (164.0 + grid_height).clamp(200.0, 750.0);
+
+        let (pos_x, pos_y) =
+            calculate_writing_tools_position(&handle, mouse_x, mouse_y, calculated_height);
+
+        let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize {
+            width: WRITING_TOOLS_WIDTH,
+            height: calculated_height,
+        }));
+        let _ = window.set_position(tauri::Position::Logical(tauri::LogicalPosition {
+            x: pos_x,
+            y: pos_y,
+        }));
+
+        // Emit show event with empty text — the real text arrives via
+        // "writing-tools-text-captured" once clipboard capture finishes.
+        let _ = handle.emit(
+            "show-writing-tools",
+            WritingToolsShowEvent {
+                text: String::new(),
+                x: mouse_x,
+                y: mouse_y,
+            },
+        );
+
+        // Save the frontmost app HERE — on the main thread and before window.show() steals focus.
+        // AppKit's NSWorkspace.frontmostApplication() is only reliable on the main thread.
+        // This must happen before set_focus() so the correct app PID is captured.
+        crate::commands::writing_tools::save_frontmost_app(&handle);
+
+        // Show the window but DO NOT steal focus yet. The original app must keep keyboard
+        // focus so that clipboard simulation keystrokes (Cmd+C, Cmd+A) go to the right place.
+        // focus_writing_tools_overlay() is called separately after text capture completes.
+        let _ = window.show();
+    });
+}
+
+/// Gives keyboard focus to the writing tools overlay after text capture is complete.
+/// Must be called AFTER show_writing_tools_overlay_loading(), once the captured text
+/// has been delivered via the "writing-tools-text-captured" event.
+pub fn focus_writing_tools_overlay(app_handle: &AppHandle) {
+    let handle = app_handle.clone();
+    let _ = app_handle.run_on_main_thread(move || {
+        if let Some(window) = handle.get_webview_window("writing_tools_overlay") {
+            let _ = window.set_focus();
+        }
     });
 }
 
 static LAST_WRITING_TOOLS_MOUSE_POS: Mutex<(i32, i32)> = Mutex::new((0, 0));
-
-fn show_writing_tools_overlay_on_main(
-    app_handle: &AppHandle,
-    window: &tauri::webview::WebviewWindow,
-    selected_text: String,
-    mouse_x: i32,
-    mouse_y: i32,
-) {
-    if let Ok(mut pos) = LAST_WRITING_TOOLS_MOUSE_POS.lock() {
-        *pos = (mouse_x, mouse_y);
-    }
-
-    let settings = crate::settings::get_settings(app_handle);
-    let enabled_count = settings
-        .writing_tools_actions
-        .iter()
-        .filter(|a| a.enabled)
-        .count();
-
-    let num_rows = ((enabled_count.max(1) as f64) / 2.0).ceil();
-    let snippet_height = if selected_text.trim().is_empty() { 0.0 } else { 32.0 };
-    let grid_height = (num_rows * 56.0) - 8.0;
-    let calculated_height = (164.0 + snippet_height + grid_height).clamp(200.0, 750.0);
-
-    let (pos_x, pos_y) = calculate_writing_tools_position(app_handle, mouse_x, mouse_y, calculated_height);
-
-    let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize {
-        width: WRITING_TOOLS_WIDTH,
-        height: calculated_height,
-    }));
-
-    let _ = window.set_position(tauri::Position::Logical(tauri::LogicalPosition {
-        x: pos_x,
-        y: pos_y,
-    }));
-
-    let _ = app_handle.emit(
-        "show-writing-tools",
-        WritingToolsShowEvent {
-            text: selected_text,
-            x: mouse_x,
-            y: mouse_y,
-        },
-    );
-
-    // Save the currently frontmost app BEFORE our window steals focus.
-    // apply_writing_tool_result will re-activate it before pasting.
-    crate::commands::writing_tools::save_frontmost_app(app_handle);
-
-    let _ = window.show();
-    let _ = window.set_focus();
-}
 
 pub fn hide_writing_tools_overlay(app_handle: &AppHandle) {
     if let Some(window) = app_handle.get_webview_window("writing_tools_overlay") {

@@ -15,8 +15,8 @@ pub struct WritingToolsState {
 /// On macOS we re-activate this app before pasting so Cmd+V goes to the right place.
 pub struct WritingToolsPreviousApp(pub Mutex<i32>);
 
-/// Called from overlay.rs just before showing the Writing Tools window.
-/// Saves the currently frontmost app's PID so we can restore focus before pasting.
+/// Called from overlay.rs inside run_on_main_thread, before window.show(),
+/// so the macOS frontmost app PID is reliably captured on the main thread.
 #[cfg(target_os = "macos")]
 pub fn save_frontmost_app(app: &AppHandle) {
     use objc2::rc::autoreleasepool;
@@ -44,7 +44,7 @@ pub fn save_frontmost_app(app: &AppHandle) {
 pub fn save_frontmost_app(_app: &AppHandle) {}
 
 /// Re-activates the previously saved frontmost app so focus returns there before pasting.
-/// Returns the delay (ms) the caller should sleep before pasting.
+/// Returns the delay (ms) the caller should sleep before the OS finishes the focus switch.
 #[cfg(target_os = "macos")]
 fn restore_previous_app(app: &AppHandle) -> u64 {
     use objc2::rc::autoreleasepool;

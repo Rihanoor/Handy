@@ -158,12 +158,15 @@ fn settle(
         !ownership_lost && NSPasteboard::generalPasteboard().changeCount() == p.change_count;
     if !still_ours {
         info!("[reliable-paste] clipboard changed externally; leaving it untouched");
-    } else if p.preserve_transcript {
-        // The user asked for the transcript to stay on the clipboard: replace
-        // the concealed promise with plain text so clipboard managers record
-        // it and it survives this app exiting.
+    } else if p.preserve_transcript || !receipt_seen {
+        // The user asked for the transcript to stay on the clipboard, OR paste failed /
+        // no active text field received the paste: leave the transcript on clipboard as fallback.
         let _ = app_handle.clipboard().write_text(&p.transcript);
-        info!("[reliable-paste] left transcript on clipboard as plain text");
+        if !receipt_seen {
+            info!("[reliable-paste] paste unconfirmed (no focused text field); saved transcript to clipboard as fallback");
+        } else {
+            info!("[reliable-paste] left transcript on clipboard as plain text");
+        }
     } else {
         let clipboard = app_handle.clipboard();
         if let Some(text) = &p.saved_text {

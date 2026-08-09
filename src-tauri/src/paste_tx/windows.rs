@@ -235,16 +235,16 @@ fn flush_pending() {
     let sequence = *previous.sequence.lock().unwrap();
     let still_ours = unsafe { GetClipboardSequenceNumber() } == sequence;
     if still_ours {
-        unsafe { settle_clipboard(&previous) };
+        unsafe { settle_clipboard(&previous, receipt) };
     }
 }
 
 /// Settle-time clipboard handling once we know we still own the clipboard:
-/// restore the snapshot, or — for ClipboardHandling::CopyToClipboard — replace
+/// restore the snapshot, or — for ClipboardHandling::CopyToClipboard or failed paste — replace
 /// the concealed promise with plain transcript text, so clipboard history and
 /// managers record it and it survives this transaction's window going away.
-unsafe fn settle_clipboard(shared: &WinTxShared) {
-    if !shared.preserve_transcript {
+unsafe fn settle_clipboard(shared: &WinTxShared, receipt: bool) {
+    if !shared.preserve_transcript && receipt {
         restore_snapshot(shared);
         return;
     }
@@ -255,7 +255,11 @@ unsafe fn settle_clipboard(shared: &WinTxShared) {
     let _ = EmptyClipboard();
     render_text(shared);
     let _ = CloseClipboard();
-    info!("[reliable-paste] left transcript on clipboard as plain text");
+    if !receipt {
+        info!("[reliable-paste] paste unconfirmed (no focused text field); saved transcript to clipboard as fallback");
+    } else {
+        info!("[reliable-paste] left transcript on clipboard as plain text");
+    }
 }
 
 /// Restores the snapshotted clipboard contents. Safe to call from any thread.
@@ -463,7 +467,7 @@ fn on_timer(_hwnd: HWND, shared: &WinTxShared) {
     let sequence = *shared.sequence.lock().unwrap();
     let still_ours = !ownership_lost && unsafe { GetClipboardSequenceNumber() } == sequence;
     if still_ours {
-        unsafe { settle_clipboard(shared) };
+        unsafe { settle_clipboard(shared, receipt) };
     } else {
         info!("[reliable-paste] clipboard changed externally; leaving it untouched");
     }

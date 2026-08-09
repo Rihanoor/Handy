@@ -968,16 +968,34 @@ impl ShortcutAction for WritingToolsAction {
             let sentinel = "__HANDY_WT_MARKER_9981__";
             let mut is_full_field_capture = false;
 
-            // 1. Try native macOS Accessibility API first (0ms delay, no clipboard pollution!)
+            // Step 1: AX text selection FIRST, before the overlay is shown.
+            // The original app still has focus here, so AXFocusedUIElement points to
+            // the correct text field and not our overlay window.
             #[cfg(target_os = "macos")]
             let mut captured_text = crate::input::get_selected_text_ax().unwrap_or_default();
 
             #[cfg(not(target_os = "macos"))]
             let mut captured_text = String::new();
 
-            // 2. If Accessibility API returned empty, fall back to simulated Cmd+C/Ctrl+C
+            log::info!("[WritingTools] AX query result: {} chars", captured_text.len());
+
+            // Step 2: Show the overlay WITHOUT stealing focus.
+            // save_frontmost_app() is called inside on the main thread before window.show().
+            // The original app keeps keyboard focus so clipboard simulation still works.
+            let mouse_pos = crate::input::get_cursor_position(&app_handle).unwrap_or((400, 300));
+            utils::show_writing_tools_overlay_loading(&app_handle, mouse_pos.0, mouse_pos.1);
+
+            // Step 3: If AX captured text, emit it and give focus to the overlay.
+            if !captured_text.trim().is_empty() {
+                log::info!("[WritingTools] AX captured text instantly: {} chars", captured_text.len());
+                let _ = app_handle.emit("writing-tools-text-captured", captured_text.clone());
+                utils::focus_writing_tools_overlay(&app_handle);
+            }
+
+            // Step 4: If AX was empty, the original app still has focus (we didn't steal it).
+            // Try Cmd+C — if text is selected it will copy it.
             if captured_text.trim().is_empty() {
-                log::info!("AXSelectedText was empty or failed, setting sentinel and trying Cmd+C...");
+                log::info!("[WritingTools] AX empty - trying Cmd+C on still-focused original app...");
                 let _ = clipboard.write_text(sentinel.to_string());
                 tokio::time::sleep(Duration::from_millis(60)).await;
 
@@ -991,13 +1009,16 @@ impl ShortcutAction for WritingToolsAction {
                 let clip_read = clipboard.read_text().ok().unwrap_or_default();
                 if clip_read != sentinel && !clip_read.trim().is_empty() {
                     captured_text = clip_read;
-                    log::info!("Cmd+C captured highlighted text: {} chars", captured_text.len());
+                    log::info!("[WritingTools] Cmd+C captured highlighted text: {} chars", captured_text.len());
+                    let _ = app_handle.emit("writing-tools-text-captured", captured_text.clone());
+                    utils::focus_writing_tools_overlay(&app_handle);
                 }
             }
 
-            // 3. If STILL empty (no text was highlighted), fall back to Select All (Cmd+A) + Copy (Cmd+C) to capture active text field
+            // Step 5: If still empty (no text was selected), fall back to Select All + Copy.
+            // The original app is still focused, so Cmd+A selects all text in the field.
             if captured_text.trim().is_empty() {
-                log::info!("No text selected; setting sentinel and trying Select All (Cmd+A + Cmd+C)...");
+                log::info!("[WritingTools] Nothing selected; trying Select All (Cmd+A + Cmd+C)...");
                 let _ = clipboard.write_text(sentinel.to_string());
                 tokio::time::sleep(Duration::from_millis(40)).await;
 
@@ -1016,32 +1037,31 @@ impl ShortcutAction for WritingToolsAction {
                 if clip_read != sentinel && !clip_read.trim().is_empty() {
                     captured_text = clip_read;
                     is_full_field_capture = true;
-                    log::info!("Select All (Cmd+A + Cmd+C) captured full field: {} chars", captured_text.len());
+                    log::info!("[WritingTools] Select All captured full field: {} chars", captured_text.len());
+                    let _ = app_handle.emit("writing-tools-text-captured", captured_text.clone());
+                }
+                // Focus the overlay regardless — either we have text or the field was empty.
+                utils::focus_writing_tools_overlay(&app_handle);
+            }
+
+            // Step 6: Store final captured text and full-field flag in state
+            if let Some(state) = app_handle.try_state::<crate::commands::writing_tools::WritingToolsState>() {
+                if let Ok(mut text_guard) = state.text.lock() {
+                    *text_guard = captured_text.clone();
+                }
+                if let Ok(mut ff_guard) = state.is_full_field.lock() {
+                    *ff_guard = is_full_field_capture;
                 }
             }
 
-            // Clean up: if nothing captured, or if highlighted text was captured, restore previous clipboard
+            // Step 7: Restore previous clipboard if no full-field capture was done
             if captured_text.trim().is_empty() || !is_full_field_capture {
                 if let Some(ref old) = previous_text {
                     let _ = clipboard.write_text(old.clone());
                 }
             }
 
-            if let Some(state) = app_handle.try_state::<crate::commands::writing_tools::WritingToolsState>() {
-                if let Ok(mut ff_guard) = state.is_full_field.lock() {
-                    *ff_guard = is_full_field_capture;
-                }
-            }
-
-            log::info!("WritingTools final captured text length: {} chars (full_field: {})", captured_text.len(), is_full_field_capture);
-
-            // Wait for shortcut keys to physically release before showing the overlay window.
-            // Without this, the DOM receives the keydown event for the shortcut key and
-            // immediately triggers an action (the "auto-trigger" bug).
-            tokio::time::sleep(Duration::from_millis(200)).await;
-
-            let mouse_pos = crate::input::get_cursor_position(&app_handle).unwrap_or((400, 300));
-            utils::show_writing_tools_overlay(&app_handle, captured_text, mouse_pos.0, mouse_pos.1);
+            log::info!("[WritingTools] Capture complete: {} chars (full_field: {})", captured_text.len(), is_full_field_capture);
         });
     }
 

@@ -102,6 +102,11 @@ export const WritingToolsOverlay: React.FC = () => {
     }
   }, [mode, resultText]);
 
+  // While text capture is in progress (up to ~500ms after open) we must not close
+  // on blur — the Cmd+A / Cmd+C simulation temporarily brings the original app to
+  // front which fires a spurious tauri://blur on our overlay.
+  const isCapturePhase = useRef(false);
+
   // Safety net: reset ALL state the instant the window becomes visible or gains focus.
   useEffect(() => {
     const resetOnShow = () => {
@@ -121,6 +126,8 @@ export const WritingToolsOverlay: React.FC = () => {
     };
 
     const handleBlur = () => {
+      // Ignore spurious blur events during the text capture phase.
+      if (isCapturePhase.current) return;
       commands.closeWritingTools();
     };
 
@@ -148,20 +155,28 @@ export const WritingToolsOverlay: React.FC = () => {
   // Listen to trigger event and captured text event
   useEffect(() => {
     const unlistenShow = listen<ShowPayload>("show-writing-tools", async (event) => {
-      let text = event.payload.text || "";
-      if (!text) {
-        try {
-          text = await commands.getWritingToolsCapturedText();
-        } catch (_) {}
-      }
+      // Enter capture phase: suppress blur-close while clipboard simulation runs.
+      isCapturePhase.current = true;
+      // Safety timeout — exit capture phase even if text-captured never fires.
+      setTimeout(() => { isCapturePhase.current = false; }, 700);
+
+      // The backend shows the overlay before text capture is done.
+      // Render immediately with whatever text is provided (may be empty),
+      // then "writing-tools-text-captured" fills in the real text.
+      const text = event.payload.text || "";
       setInputText(text);
       await loadActions();
-      setTimeout(() => setCanTriggerAction(true), 300);
+      // Allow keyboard actions after a short guard window to absorb hotkey release.
+      setTimeout(() => setCanTriggerAction(true), 150);
     });
 
-    const unlistenCaptured = listen<string>("writing-tools-text-captured", (event) => {
+    const unlistenCaptured = listen<string>("writing-tools-text-captured", async (event) => {
+      // Text has arrived — exit capture phase so blur works normally again.
+      isCapturePhase.current = false;
       if (event.payload) {
         setInputText(event.payload);
+        // Re-run loadActions so the overlay height accounts for the text snippet.
+        await loadActions();
       }
     });
 
@@ -320,6 +335,8 @@ export const WritingToolsOverlay: React.FC = () => {
         return;
       }
 
+      if (!canTriggerAction) return;
+
       if (mode === "select" && actions.length > 0 && !isInputFocused) {
         if (e.key === "ArrowDown") {
           e.preventDefault();
@@ -368,7 +385,7 @@ export const WritingToolsOverlay: React.FC = () => {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [mode, actions, selectedIndex, handleClose, handleActionSelect, handleApply]);
+  }, [mode, actions, selectedIndex, canTriggerAction, handleClose, handleActionSelect, handleApply]);
 
   if (mode === "quick_type") {
     return (
