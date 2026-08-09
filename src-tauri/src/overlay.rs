@@ -663,6 +663,19 @@ pub struct WritingToolsShowEvent {
     pub y: i32,
 }
 
+#[derive(Clone, Copy)]
+struct WritingToolsAnchor {
+    mouse_x: i32,
+    mouse_y: i32,
+    is_above: bool,
+}
+
+static LAST_WRITING_TOOLS_ANCHOR: Mutex<WritingToolsAnchor> = Mutex::new(WritingToolsAnchor {
+    mouse_x: 0,
+    mouse_y: 0,
+    is_above: false,
+});
+
 /// Shows the writing tools overlay immediately with empty text (loading state).
 /// Call this on shortcut press for instant UI feedback, then emit
 /// "writing-tools-text-captured" once text capture completes.
@@ -680,10 +693,6 @@ pub fn show_writing_tools_overlay_loading(app_handle: &AppHandle, mouse_x: i32, 
             }
         };
 
-        if let Ok(mut pos) = LAST_WRITING_TOOLS_MOUSE_POS.lock() {
-            *pos = (mouse_x, mouse_y);
-        }
-
         let settings = crate::settings::get_settings(&handle);
         let enabled_count = settings
             .writing_tools_actions
@@ -696,8 +705,25 @@ pub fn show_writing_tools_overlay_loading(app_handle: &AppHandle, mouse_x: i32, 
         // No snippet height since text is not ready yet
         let calculated_height = (164.0 + grid_height).clamp(200.0, 750.0);
 
-        let (pos_x, pos_y) =
-            calculate_writing_tools_position(&handle, mouse_x, mouse_y, calculated_height);
+        let is_above = if let Some(monitor) = get_monitor_with_cursor(&handle) {
+            let scale = monitor.scale_factor();
+            let mon_y = monitor.position().y as f64 / scale;
+            let mon_h = monitor.size().height as f64 / scale;
+            let cur_y = mouse_y as f64;
+            (cur_y + 16.0 + calculated_height) > (mon_y + mon_h - 12.0)
+        } else {
+            false
+        };
+
+        if let Ok(mut anchor) = LAST_WRITING_TOOLS_ANCHOR.lock() {
+            *anchor = WritingToolsAnchor {
+                mouse_x,
+                mouse_y,
+                is_above,
+            };
+        }
+
+        let (pos_x, pos_y) = calculate_writing_tools_position(&handle, calculated_height);
 
         let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize {
             width: WRITING_TOOLS_WIDTH,
@@ -743,8 +769,6 @@ pub fn focus_writing_tools_overlay(app_handle: &AppHandle) {
     });
 }
 
-static LAST_WRITING_TOOLS_MOUSE_POS: Mutex<(i32, i32)> = Mutex::new((0, 0));
-
 pub fn hide_writing_tools_overlay(app_handle: &AppHandle) {
     if let Some(window) = app_handle.get_webview_window("writing_tools_overlay") {
         let _ = window.hide();
@@ -753,10 +777,6 @@ pub fn hide_writing_tools_overlay(app_handle: &AppHandle) {
 
 pub fn resize_writing_tools_overlay(app_handle: &AppHandle, height: f64) {
     if let Some(window) = app_handle.get_webview_window("writing_tools_overlay") {
-        let (mouse_x, mouse_y) = LAST_WRITING_TOOLS_MOUSE_POS
-            .lock()
-            .map(|p| *p)
-            .unwrap_or((0, 0));
         let handle_clone = app_handle.clone();
         let window_clone = window.clone();
         let _ = app_handle.run_on_main_thread(move || {
@@ -769,8 +789,7 @@ pub fn resize_writing_tools_overlay(app_handle: &AppHandle, height: f64) {
             };
 
             let target_height = height.min(max_allowed_height);
-            let (pos_x, pos_y) =
-                calculate_writing_tools_position(&handle_clone, mouse_x, mouse_y, target_height);
+            let (pos_x, pos_y) = calculate_writing_tools_position(&handle_clone, target_height);
 
             let _ = window_clone.set_size(tauri::Size::Logical(tauri::LogicalSize {
                 width: WRITING_TOOLS_WIDTH,
@@ -784,14 +803,18 @@ pub fn resize_writing_tools_overlay(app_handle: &AppHandle, height: f64) {
     }
 }
 
-fn calculate_writing_tools_position(
-    app_handle: &AppHandle,
-    mouse_x: i32,
-    mouse_y: i32,
-    window_height: f64,
-) -> (f64, f64) {
+fn calculate_writing_tools_position(app_handle: &AppHandle, window_height: f64) -> (f64, f64) {
     let width = WRITING_TOOLS_WIDTH;
     let height = window_height;
+
+    let anchor = LAST_WRITING_TOOLS_ANCHOR
+        .lock()
+        .map(|a| *a)
+        .unwrap_or(WritingToolsAnchor {
+            mouse_x: 0,
+            mouse_y: 0,
+            is_above: false,
+        });
 
     if let Some(monitor) = get_monitor_with_cursor(app_handle) {
         let scale = monitor.scale_factor();
@@ -800,26 +823,31 @@ fn calculate_writing_tools_position(
         let mon_w = monitor.size().width as f64 / scale;
         let mon_h = monitor.size().height as f64 / scale;
 
-        let cur_x = mouse_x as f64;
-        let cur_y = mouse_y as f64;
+        let cur_x = anchor.mouse_x as f64;
+        let cur_y = anchor.mouse_y as f64;
 
         let mut x = cur_x - (width / 2.0);
         x = x.clamp(mon_x + 12.0, mon_x + mon_w - width - 12.0);
 
-        let y_below = cur_y + 16.0;
-        let y_above = cur_y - height - 16.0;
-
-        let y = if y_below + height <= mon_y + mon_h - 12.0 {
-            y_below
-        } else if y_above >= mon_y + 12.0 {
-            y_above
+        let y = if anchor.is_above {
+            // Anchored ABOVE cursor: bottom edge stays fixed at cur_y - 16.0
+            let pref_y = cur_y - 16.0 - height;
+            pref_y.clamp(
+                mon_y + 12.0,
+                (mon_y + mon_h - height - 12.0).max(mon_y + 12.0),
+            )
         } else {
-            y_below.clamp(mon_y + 12.0, mon_y + mon_h - height - 12.0)
+            // Anchored BELOW cursor: top edge stays fixed at cur_y + 16.0
+            let pref_y = cur_y + 16.0;
+            pref_y.clamp(
+                mon_y + 12.0,
+                (mon_y + mon_h - height - 12.0).max(mon_y + 12.0),
+            )
         };
 
         (x, y)
     } else {
-        (mouse_x as f64, mouse_y as f64 + 16.0)
+        (anchor.mouse_x as f64, anchor.mouse_y as f64 + 16.0)
     }
 }
 

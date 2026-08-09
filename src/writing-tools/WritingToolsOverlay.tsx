@@ -126,6 +126,7 @@ export const WritingToolsOverlay: React.FC = () => {
       setActiveAction(null);
       setCustomInstruction("");
       void loadActions();
+      setTimeout(() => setCanTriggerAction(true), 100);
     };
 
     const handleVisibility = () => {
@@ -154,7 +155,11 @@ export const WritingToolsOverlay: React.FC = () => {
   useEffect(() => {
     if (mode === "quick_type") {
       setTimeout(() => {
-        quickInputRef.current?.focus();
+        if (quickInputRef.current) {
+          quickInputRef.current.focus();
+          const len = quickInputRef.current.value.length;
+          quickInputRef.current.setSelectionRange(len, len);
+        }
       }, 50);
     }
   }, [mode]);
@@ -220,8 +225,7 @@ export const WritingToolsOverlay: React.FC = () => {
         const res = await commands.processWritingTool(action.id, inputText);
         if (res.status === "ok") {
           setResultText(res.data);
-          setMode("select");
-          commands.applyWritingToolResult(res.data);
+          setMode("result");
         } else {
           setErrorMsg(res.error || "No output received from AI model.");
           setMode("error");

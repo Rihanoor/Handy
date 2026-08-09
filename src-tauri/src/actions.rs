@@ -80,7 +80,44 @@ fn strip_think_block(s: &str) -> &str {
     s
 }
 
-/// Build a system prompt from the user's prompt template.
+/// Strip system prompt instructions or headers if a local model echoes them in its output.
+fn strip_system_prompt_echo(s: &str) -> Result<String, String> {
+    let trimmed = s.trim();
+
+    let header_marker = "Custom Words / Proper Nouns:";
+    let instruction_marker = "Instruction: Standardize any phonetically similar words";
+
+    if trimmed.starts_with(header_marker) || trimmed.contains(instruction_marker) {
+        let mut rest = trimmed;
+        if let Some(pos) = rest.find(instruction_marker) {
+            let after_instruction = &rest[pos + instruction_marker.len()..];
+            if let Some(newline_pos) = after_instruction.find('\n') {
+                rest = after_instruction[newline_pos..].trim();
+            } else if let Some(period_pos) = after_instruction.find("listed above.") {
+                rest = after_instruction[period_pos + "listed above.".len()..].trim();
+            } else {
+                rest = "";
+            }
+        } else if let Some(pos) = rest.find(header_marker) {
+            if let Some(newline_pos) = rest[pos..].find("\n\n") {
+                rest = rest[pos + newline_pos + 2..].trim();
+            } else {
+                rest = "";
+            }
+        }
+
+        if rest.is_empty() {
+            return Err(
+                "The AI model returned system prompt instructions instead of processing the text."
+                    .to_string(),
+            );
+        }
+        return Ok(rest.to_string());
+    }
+
+    Ok(trimmed.to_string())
+}
+
 /// Build a system prompt from the user's prompt template.
 /// Removes `${output}` placeholder since the text is sent as the user message.
 /// Injects custom words instructions if custom_words are configured in settings and requested.
@@ -337,7 +374,7 @@ async fn post_process_with_custom_prompt_internal(
                             return Ok(result);
                         } else {
                             error!("Structured output response missing 'transcription' field");
-                            return Ok(strip_invisible_chars(content));
+                            return strip_system_prompt_echo(&strip_invisible_chars(content));
                         }
                     }
                     Err(e) => {
@@ -345,7 +382,7 @@ async fn post_process_with_custom_prompt_internal(
                             "Failed to parse structured output JSON: {}. Returning raw content.",
                             e
                         );
-                        return Ok(strip_invisible_chars(content));
+                        return strip_system_prompt_echo(&strip_invisible_chars(content));
                     }
                 }
             }
@@ -386,6 +423,7 @@ async fn post_process_with_custom_prompt_internal(
     {
         Ok(Some(content)) => {
             let content = strip_invisible_chars(strip_think_block(&content));
+            let content = strip_system_prompt_echo(&content)?;
             debug!(
                 "LLM execution succeeded for provider '{}'. Output length: {} chars",
                 provider.id,
@@ -1530,5 +1568,23 @@ mod tests {
         let empty_words: Vec<String> = vec![];
         let result_empty = super::build_system_prompt(prompt_with_var, &empty_words, true);
         assert_eq!(result_empty, "Vocabulary: \nProofread:");
+    }
+
+    #[test]
+    fn strip_system_prompt_echo_strips_instructions() {
+        let echoed_only = "Custom Words / Proper Nouns:\nRihanoor, CartConverta, DropFlow, Protik\nInstruction: Standardize any phonetically similar words, typos, misspellings, or split words (e.g., 'drop flow' or 'dropflow') to match the exact spelling and capitalization of the Custom Words listed above.";
+        assert!(super::strip_system_prompt_echo(echoed_only).is_err());
+
+        let echoed_with_content = "Custom Words / Proper Nouns:\nRihanoor, CartConverta, DropFlow, Protik\nInstruction: Standardize any phonetically similar words, typos, misspellings, or split words (e.g., 'drop flow' or 'dropflow') to match the exact spelling and capitalization of the Custom Words listed above.\n\nTranslated text here.";
+        assert_eq!(
+            super::strip_system_prompt_echo(echoed_with_content).unwrap(),
+            "Translated text here."
+        );
+
+        let clean_text = "This is a normal translation output.";
+        assert_eq!(
+            super::strip_system_prompt_echo(clean_text).unwrap(),
+            "This is a normal translation output."
+        );
     }
 }
